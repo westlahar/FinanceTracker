@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- zachte gloed -->
+    <path
+        android:fillColor="#33FFFFFF"
+        android:pathData="M54,20A34,34 0 1,1 53.99,20Z" />
+
+    <!-- munt -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,24A30,30 0 1,1 53.99,24Z" />
+
+    <!-- binnenring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,31A23,23 0 1,1 53.99,31Z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#1B3A4B" />
+
+    <!-- euro: C-boog -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M66,40.5C61.2,36.2 53.5,36.4 48.6,41.6C43.2,47.4 43.4,56.8 49,62.6C54.2,68 63,68.2 68,63.2"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeColor="#1B3A4B" />
+
+    <!-- euro-streepjes, evenwijdig en gecentreerd -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M41,49.5H61"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeColor="#1B3A4B" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M41,57.5H61"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeColor="#1B3A4B" />
+
+    <!-- plus-badge -->
+    <path
+        android:fillColor="#2EE59D"
+        android:pathData="M72,68A12,12 0 1,1 71.99,68Z" />
+    <path
+        android:fillColor="#083445"
+        android:pathData="M71,66.8h10v3.2h-10z" />
+    <path
+        android:fillColor="#083445"
+        android:pathData="M75.4,62.4h3.2v12h-3.2z" />
+</vector>

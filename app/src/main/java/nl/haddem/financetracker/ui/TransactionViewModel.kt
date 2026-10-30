@@ -1,0 +1,108 @@
+package nl.haddem.financetracker.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import nl.haddem.financetracker.data.Budget
+import nl.haddem.financetracker.data.Category
+import nl.haddem.financetracker.data.FinanceRepository
+import nl.haddem.financetracker.data.Transaction
+import nl.haddem.financetracker.ui.theme.ThemeMode
+
+class TransactionViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val repository = FinanceRepository(application)
+
+    val transactions: StateFlow<List<Transaction>> = repository.transactions
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val categories: StateFlow<List<Category>> = repository.categories
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val budgets: StateFlow<List<Budget>> = repository.budgets
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    private val _salaryDay = MutableStateFlow(repository.getSalaryDay())
+    val salaryDay: StateFlow<Int> = _salaryDay.asStateFlow()
+
+    private val _themeMode = MutableStateFlow(ThemeMode.fromPrefs(repository.getThemeMode()))
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            repository.ensureDefaultCategories()
+        }
+    }
+
+    fun setSalaryDay(day: Int) {
+        if (day in 1..28) {
+            repository.setSalaryDay(day)
+            _salaryDay.value = day
+        }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        repository.setThemeMode(mode.name)
+        _themeMode.value = mode
+    }
+
+    fun addTransaction(transaction: Transaction, roundUp: Boolean = false) {
+        viewModelScope.launch {
+            repository.addTransaction(transaction, roundUp)
+        }
+    }
+
+    fun deleteTransaction(transaction: Transaction) {
+        viewModelScope.launch {
+            repository.deleteTransaction(transaction)
+        }
+    }
+
+    fun addCategory(name: String, isIncome: Boolean, colorArgb: Int? = null) {
+        viewModelScope.launch {
+            repository.addCategory(name, isIncome, colorArgb)
+        }
+    }
+
+    fun updateCategoryColor(category: Category, colorArgb: Int) {
+        viewModelScope.launch {
+            repository.updateCategoryColor(category, colorArgb)
+        }
+    }
+
+    fun deleteCategory(category: Category) {
+        viewModelScope.launch {
+            repository.deleteCategory(category)
+        }
+    }
+
+    fun setBudget(categoryName: String, isIncome: Boolean, amountCents: Long) {
+        viewModelScope.launch {
+            repository.setBudget(categoryName, isIncome, amountCents)
+        }
+    }
+
+    fun updateTransaction(transaction: Transaction) {
+        viewModelScope.launch {
+            repository.updateTransaction(transaction)
+        }
+    }
+}
