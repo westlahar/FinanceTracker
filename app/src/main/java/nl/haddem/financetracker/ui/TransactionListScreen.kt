@@ -370,7 +370,7 @@ fun TransactionItem(
     transaction: Transaction,
     onOpenActions: () -> Unit
 ) {
-    val amountText = formatCents(transaction.amount)
+    val amountText = formatCents(kotlin.math.abs(transaction.amount))
     val accent = if (transaction.isIncome) {
         MaterialTheme.colorScheme.primary
     } else {
@@ -400,15 +400,27 @@ fun TransactionItem(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = transaction.category,
+                    text = if (transaction.needsCategory || transaction.category.isBlank())
+                        nl.haddem.financetracker.data.TO_CATEGORIZE_LABEL else transaction.category,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Medium
                 )
-                if (transaction.note.isNotBlank()) {
+                val subtitle = listOfNotNull(
+                    transaction.merchant?.takeIf { it.isNotBlank() },
+                    transaction.note.takeIf { it.isNotBlank() }
+                ).joinToString(" · ")
+                if (subtitle.isNotEmpty()) {
                     Text(
-                        text = transaction.note,
+                        text = subtitle,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                nl.haddem.financetracker.data.roundUpLabel(transaction)?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }

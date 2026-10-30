@@ -29,8 +29,7 @@ fun SavingsScreen(
     onAddTransaction: () -> Unit = {}
 ) {
     val savings = remember(transactions) {
-        transactions
-            .filter { it.category == "Sparen & Beleggen" }
+        nl.haddem.financetracker.data.savingsEntries(transactions)
             .sortedByDescending { it.date }
     }
 

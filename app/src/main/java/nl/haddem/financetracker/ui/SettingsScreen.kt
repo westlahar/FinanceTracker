@@ -2,6 +2,8 @@ package nl.haddem.financetracker.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -30,7 +32,12 @@ fun SettingsScreen(
     conflictCount: Int,
     onOpenSync: () -> Unit,
     onSyncNow: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    roundUpEnabled: Boolean = false,
+    onRoundUpChange: (Boolean) -> Unit = {},
+    toCategorizeCount: Int = 0,
+    onOpenToCategorize: () -> Unit = {},
+    onOpenCsvImport: () -> Unit = {}
 ) {
     var showSalaryDayDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
@@ -51,6 +58,7 @@ fun SettingsScreen(
         Column(
             modifier = Modifier
                 .weight(1f)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -119,6 +127,27 @@ fun SettingsScreen(
             ) {
                 Text("Nu synchroniseren")
             }
+
+            HorizontalDivider()
+
+            ListItem(
+                headlineContent = { Text("T212-uitgaven altijd afronden") },
+                supportingContent = { Text("Afronding naar hele euro's gaat naar Sparen & Beleggen") },
+                trailingContent = { Switch(checked = roundUpEnabled, onCheckedChange = onRoundUpChange) },
+                modifier = Modifier.clickable { onRoundUpChange(!roundUpEnabled) }
+            )
+            ListItem(
+                headlineContent = { Text("Te categoriseren") },
+                supportingContent = { Text(if (toCategorizeCount == 0) "Alles is gecategoriseerd" else "$toCategorizeCount transactie(s) en regels") },
+                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                modifier = Modifier.clickable(onClick = onOpenToCategorize)
+            )
+            ListItem(
+                headlineContent = { Text("T212-CSV importeren") },
+                supportingContent = { Text("Winkelnamen aanvullen; het bestand blijft op je telefoon") },
+                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                modifier = Modifier.clickable(onClick = onOpenCsvImport)
+            )
         }
     }
 

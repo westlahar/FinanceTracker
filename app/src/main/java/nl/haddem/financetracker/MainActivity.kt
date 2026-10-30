@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import nl.haddem.financetracker.ui.SettingsScreen
 import nl.haddem.financetracker.ui.SyncScreen
 import nl.haddem.financetracker.ui.ConflictScreen
+import nl.haddem.financetracker.ui.ToCategorizeScreen
+import nl.haddem.financetracker.ui.CsvImportScreen
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,6 +71,8 @@ private sealed class Screen {
     data object Settings : Screen()
     data object Sync : Screen()
     data object Conflicts : Screen()
+    data object ToCategorize : Screen()
+    data object CsvImport : Screen()
 }
 private fun Screen.toTabIndex(): Int = when (this) {
     is Screen.Dashboard -> 0
@@ -106,6 +110,14 @@ fun FinanceTrackerApp(viewModel: TransactionViewModel) {
     val budgets by viewModel.budgets.collectAsState()
     val syncState by viewModel.syncState.collectAsState()
     val conflicts by viewModel.conflicts.collectAsState()
+    val ledger by viewModel.ledger.collectAsState()
+    val toCategorize by viewModel.toCategorize.collectAsState()
+    val rules by viewModel.rules.collectAsState()
+    val roundUpSetting by viewModel.roundUpSetting.collectAsState()
+    val csvResult by viewModel.csvResult.collectAsState()
+    val csvPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) viewModel.importT212Csv(uri) }
 
     // Welke tab is actief (voor de bottom bar)
     val selectedTab = when (currentScreen) {
@@ -178,7 +190,9 @@ fun FinanceTrackerApp(viewModel: TransactionViewModel) {
                     ) { page ->
                         when (page) {
                             0 -> DashboardScreen(
-                                transactions = transactions,
+                                transactions = ledger,
+                                toCategorize = toCategorize,
+                                onOpenToCategorize = { currentScreen = Screen.ToCategorize },
                                 categories = categories,
                                 budgets = budgets,
                                 salaryDay = salaryDay,
@@ -203,7 +217,7 @@ fun FinanceTrackerApp(viewModel: TransactionViewModel) {
                                 }
                             )
                             else -> SavingsScreen(
-                                transactions = transactions,
+                                transactions = ledger,
                                 salaryDay = salaryDay,
                                 periodOffset = periodOffset,
                                 onAddTransaction = {
@@ -278,7 +292,12 @@ fun FinanceTrackerApp(viewModel: TransactionViewModel) {
                         conflictCount = conflicts.size,
                         onOpenSync = { currentScreen = Screen.Sync },
                         onSyncNow = { viewModel.syncNow() },
-                        onBack = { currentScreen = tabIndexToScreen(pagerState.currentPage) }
+                        onBack = { currentScreen = tabIndexToScreen(pagerState.currentPage) },
+                        roundUpEnabled = roundUpSetting?.let { it.enabled && !it.deleted } ?: false,
+                        onRoundUpChange = { viewModel.setRoundUp(it) },
+                        toCategorizeCount = toCategorize.size,
+                        onOpenToCategorize = { currentScreen = Screen.ToCategorize },
+                        onOpenCsvImport = { currentScreen = Screen.CsvImport }
                     )
                 }
                 is Screen.Sync -> {
@@ -299,6 +318,25 @@ fun FinanceTrackerApp(viewModel: TransactionViewModel) {
                         onKeepLocal = { viewModel.keepLocal(it) },
                         onUseServer = { viewModel.useServer(it) },
                         onBack = { currentScreen = Screen.Sync }
+                    )
+                }
+                is Screen.ToCategorize -> {
+                    ToCategorizeScreen(
+                        transactions = toCategorize,
+                        categories = categories,
+                        rules = rules,
+                        onCategorize = { uids, cat, remember -> viewModel.categorize(uids, cat, remember) },
+                        onConfirmAllSuggestions = { viewModel.confirmAllSuggestions() },
+                        onRuleState = { r, state -> viewModel.setRuleState(r, state) },
+                        onBack = { currentScreen = Screen.Dashboard }
+                    )
+                }
+                is Screen.CsvImport -> {
+                    CsvImportScreen(
+                        state = csvResult,
+                        onPickFile = { csvPicker.launch(arrayOf("text/*", "application/csv", "text/comma-separated-values")) },
+                        onApply = { viewModel.applyCsvMatches() },
+                        onBack = { viewModel.clearCsvResult(); currentScreen = Screen.Settings }
                     )
                 }
             }

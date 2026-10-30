@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import nl.haddem.financetracker.data.Budget
 import nl.haddem.financetracker.data.Category
 import nl.haddem.financetracker.data.CategoryColors
+import nl.haddem.financetracker.data.TO_CATEGORIZE_LABEL
 import nl.haddem.financetracker.data.Transaction
 import nl.haddem.financetracker.data.formatCents
 import java.text.SimpleDateFormat
@@ -38,7 +39,9 @@ fun DashboardScreen(
     salaryDay: Int,
     periodOffset: Int,
     onPeriodOffsetChange: (Int) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    toCategorize: List<Transaction> = emptyList(),
+    onOpenToCategorize: () -> Unit = {}
 ) {
     var selectedCategory by remember { mutableStateOf<String?>(null) }
     var categoryExpanded by remember { mutableStateOf(false) }
@@ -94,10 +97,7 @@ fun DashboardScreen(
         else periodTransactions.filter { it.category == selectedCategory }
     }
     val expensesByCategory = remember(filteredPeriodTransactions) {
-        filteredPeriodTransactions
-            .filter { !it.isIncome }
-            .groupBy { it.category }
-            .mapValues { (_, list) -> list.sumOf { it.amount } }
+        nl.haddem.financetracker.data.expensesByCategory(filteredPeriodTransactions)
     }
 
     val availableCategories = periodTransactions
@@ -105,9 +105,9 @@ fun DashboardScreen(
         .distinct()
         .sorted()
 
-    val totalIncome = filteredPeriodTransactions.filter { it.isIncome }.sumOf { it.amount }
-    val totalExpense = filteredPeriodTransactions.filter { !it.isIncome }.sumOf { it.amount }
-    val balance = totalIncome - totalExpense
+    val totalIncome = nl.haddem.financetracker.data.totalIncome(filteredPeriodTransactions)
+    val totalExpense = nl.haddem.financetracker.data.totalExpense(filteredPeriodTransactions)
+    val balance = nl.haddem.financetracker.data.balanceOf(filteredPeriodTransactions)
 
     val budgetMap = budgets.associateBy { "${it.categoryName}_${it.isIncome}" }
 
@@ -127,9 +127,7 @@ fun DashboardScreen(
     val remainingExpense = budgetedExpense - totalExpense
     val dateFormat = remember { SimpleDateFormat("d MMM", Locale.forLanguageTag("nl-NL")) }
     val periodText = "${dateFormat.format(periodStart.time)} – ${dateFormat.format(periodEnd.time)}"
-    val periodSavings = periodTransactions
-        .filter { it.category == "Sparen & Beleggen" }
-        .sumOf { it.amount }
+    val periodSavings = nl.haddem.financetracker.data.savingsEntries(periodTransactions).sumOf { it.amount }
 
     val totalBudgetedIncome = budgets.filter { it.isIncome }.sumOf { it.amount }
     val categoryColorMap = categories.associate { it.name to it.colorArgb }
@@ -145,7 +143,14 @@ fun DashboardScreen(
                         ?: CategoryColors.defaultForName(b.categoryName)
                 )
             )
-        }
+        } + listOfNotNull(
+            // Niet-gecategoriseerde uitgaven apart in de boog.
+            periodTransactions
+                .filter { !it.isIncome && it.category == TO_CATEGORIZE_LABEL }
+                .sumOf { it.amount }
+                .takeIf { it > 0L }
+                ?.let { BudgetArcSlice(name = TO_CATEGORIZE_LABEL, amountCents = it, color = Color(0xFF9E9E9E)) }
+        )
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
@@ -166,6 +171,15 @@ fun DashboardScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
         ) {
+            if (toCategorize.isNotEmpty()) {
+                AssistChip(
+                    onClick = onOpenToCategorize,
+                    label = {
+                        Text("${toCategorize.size} te categoriseren · ${formatCents(toCategorize.sumOf { kotlin.math.abs(it.amount) })}")
+                    },
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
             // Subtiele periode-navigator + compacte categoriefilter
             AppCard(modifier = Modifier.padding(vertical = 6.dp)) {
                 Column(

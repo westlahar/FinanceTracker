@@ -12,6 +12,9 @@ import kotlinx.coroutines.launch
 import nl.haddem.financetracker.data.Budget
 import nl.haddem.financetracker.data.Category
 import nl.haddem.financetracker.data.SyncConflict
+import nl.haddem.financetracker.data.Rule
+import nl.haddem.financetracker.data.RoundUpSetting
+import nl.haddem.financetracker.data.T212Csv
 import nl.haddem.financetracker.sync.SyncHttpException
 import nl.haddem.financetracker.sync.SyncReport
 import java.io.IOException
@@ -52,6 +55,64 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
 
     val conflicts: StateFlow<List<SyncConflict>> = repository.conflicts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Transacties zoals ze in totalen tellen (met T212-afrondingen naar Sparen). */
+    val ledger: StateFlow<List<Transaction>> = repository.ledger
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val toCategorize: StateFlow<List<Transaction>> = repository.toCategorize
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val rules: StateFlow<List<Rule>> = repository.rules
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val roundUpSetting: StateFlow<RoundUpSetting?> = repository.roundUpSetting
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private val _csvResult = MutableStateFlow<CsvImportState?>(null)
+    val csvResult: StateFlow<CsvImportState?> = _csvResult.asStateFlow()
+
+    fun categorize(uids: List<String>, categoryUid: String, remember: Boolean) {
+        viewModelScope.launch { repository.categorize(uids, categoryUid, remember) }
+    }
+
+    fun confirmAllSuggestions() {
+        viewModelScope.launch { repository.confirmAllSuggestions(toCategorize.value) }
+    }
+
+    fun setRuleState(rule: Rule, state: String) {
+        viewModelScope.launch { repository.setRuleState(rule, state) }
+    }
+
+    fun setRoundUp(enabled: Boolean) {
+        viewModelScope.launch { repository.setRoundUp(enabled) }
+    }
+
+    /** CSV wordt alleen lokaal gelezen; er gaat niets naar buiten. */
+    fun importT212Csv(uri: android.net.Uri) {
+        viewModelScope.launch {
+            _csvResult.value = try {
+                val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use {
+                        it.readBytes().toString(Charsets.UTF_8)
+                    } ?: error("Bestand niet leesbaar")
+                }
+                CsvImportState(result = repository.matchT212Csv(text))
+            } catch (e: Exception) {
+                CsvImportState(error = e.message ?: "Kon CSV niet lezen")
+            }
+        }
+    }
+
+    fun applyCsvMatches() {
+        val matches = _csvResult.value?.result?.matched ?: return
+        viewModelScope.launch {
+            repository.applyMerchants(matches)
+            _csvResult.value = _csvResult.value?.copy(applied = true)
+        }
+    }
+
+    fun clearCsvResult() { _csvResult.value = null }
 
     private val _syncState = MutableStateFlow(readSyncState(running = false))
     val syncState: StateFlow<SyncUiState> = _syncState.asStateFlow()
@@ -127,6 +188,8 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
     suspend fun describeLocal(conflict: SyncConflict): String? = when (conflict.type) {
         "transaction" -> repository.localTransaction(conflict.uid)?.let { describeTransaction(it) }
         "category" -> repository.localCategory(conflict.uid)?.let { if (it.deleted) "Verwijderd" else it.name }
+        "setting" -> repository.localSetting(conflict.uid)?.let { if (it.enabled) "Afronden aan" else "Afronden uit" }
+        "rule" -> repository.localRule(conflict.uid)?.let { "Regel ${it.merchant ?: ""} (${it.state})" }
         "budget" -> repository.localBudget(conflict.uid)?.let {
             if (it.deleted) "Verwijderd" else "${it.categoryName}: ${nl.haddem.financetracker.data.formatCents(it.amount)}"
         }
@@ -216,3 +279,9 @@ internal fun describeTransaction(t: Transaction): String =
     if (t.deleted) "Verwijderd"
     else "${if (t.isIncome) "+" else "-"}${nl.haddem.financetracker.data.formatCents(t.amount)} · ${t.category}" +
         (if (t.note.isNotBlank()) " · ${t.note}" else "")
+
+data class CsvImportState(
+    val result: T212Csv.Result? = null,
+    val error: String? = null,
+    val applied: Boolean = false
+)
