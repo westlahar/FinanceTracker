@@ -20,6 +20,7 @@ import nl.haddem.financetracker.data.Rule
 import nl.haddem.financetracker.data.T212Csv
 import nl.haddem.financetracker.data.Transaction
 import nl.haddem.financetracker.data.formatCents
+import nl.haddem.financetracker.data.selectableCategories
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -151,7 +152,7 @@ fun ToCategorizeScreen(
             title = { Text("Regel: ${rule.merchant ?: "Elke winkel"}") },
             text = {
                 LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                    items(active.filter { it.isIncome == rule.isIncome }, key = { it.uid }) { c ->
+                    items(selectableCategories(active, rule.isIncome), key = { it.uid }) { c ->
                         Text(
                             if (c.uid == rule.categoryUid) "✓ ${c.name}" else c.name,
                             Modifier.fillMaxWidth().clickable {
@@ -179,7 +180,7 @@ fun ToCategorizeScreen(
                 if (directions.size > 1) {
                     Text("Je hebt inkomsten en uitgaven tegelijk gekozen. Kies alleen inkomsten of alleen uitgaven.")
                 } else LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                    items(active.filter { it.isIncome == (directions.singleOrNull() ?: false) }, key = { it.uid }) { c ->
+                    items(selectableCategories(active, directions.singleOrNull() ?: false), key = { it.uid }) { c ->
                         Text(
                             c.name,
                             Modifier.fillMaxWidth().clickable {

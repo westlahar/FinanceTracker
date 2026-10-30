@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import nl.haddem.financetracker.data.Category
 import nl.haddem.financetracker.data.Transaction
 import nl.haddem.financetracker.data.parseEurosToCents
+import nl.haddem.financetracker.data.selectableCategories
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -77,15 +78,12 @@ fun AddTransactionScreen(
     var expanded by remember { mutableStateOf(false) }
     var roundUp by remember { mutableStateOf(false) }
 
-    val currentCategories = categories
-        .filter { it.isIncome == isIncome }
-        .map { it.name }
-        .sorted()
+    val currentCategories = selectableCategories(categories, isIncome).map { it.name }
 
     // Wis categorie als die niet bij het gekozen type past (nieuw én bewerken)
     LaunchedEffect(isIncome, categories) {
         if (category.isNotBlank()) {
-            val stillValid = categories.any { it.name == category && it.isIncome == isIncome }
+            val stillValid = category in currentCategories
             if (!stillValid) {
                 category = ""
             }

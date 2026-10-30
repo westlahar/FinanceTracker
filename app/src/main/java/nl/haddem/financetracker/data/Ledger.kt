@@ -15,6 +15,18 @@ const val INTERNAL_TRANSFER_CATEGORY_NAME = "Eigen rekening"
 fun isInternalTransferName(name: String): Boolean =
     name.trim().equals(INTERNAL_TRANSFER_CATEGORY_NAME, ignoreCase = true)
 
+/**
+ * Categorieën die je voor een transactie of regel met deze richting kunt kiezen:
+ * dezelfde richting, plus altijd [INTERNAL_TRANSFER_CATEGORY_NAME] (ook voor inkomende
+ * overboekingen), zonder dubbele "Eigen rekening".
+ */
+fun selectableCategories(categories: List<Category>, isIncome: Boolean): List<Category> =
+    categories
+        .filter { !it.deleted && (it.isIncome == isIncome || isInternalTransferName(it.name)) }
+        .sortedBy { isInternalTransferName(it.name) && it.isIncome != isIncome }
+        .distinctBy { if (isInternalTransferName(it.name)) INTERNAL_TRANSFER_CATEGORY_NAME else it.uid }
+        .sortedBy { it.name }
+
 /** Interne overboeking: op naam, of op uid als de categorie-rij bekend is. */
 fun isInternalTransfer(t: Transaction, internalCategory: Category? = null): Boolean =
     isInternalTransferName(t.category) ||

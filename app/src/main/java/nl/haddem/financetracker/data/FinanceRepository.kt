@@ -96,7 +96,9 @@ class FinanceRepository(context: Context) {
     }
 
     private suspend fun categoryUidFor(name: String, isIncome: Boolean): String =
-        categoryDao.findActive(name, isIncome)?.uid ?: ""
+        (categoryDao.findActive(name, isIncome)
+            ?: if (isInternalTransferName(name)) categoryDao.findActive(INTERNAL_TRANSFER_CATEGORY_NAME, false) else null)
+            ?.uid ?: ""
 
     suspend fun addTransaction(transaction: Transaction, roundUp: Boolean = false) {
         transactionDao.insert(

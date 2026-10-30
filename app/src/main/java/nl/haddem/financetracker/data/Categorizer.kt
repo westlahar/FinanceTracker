@@ -24,12 +24,14 @@ class Categorizer(private val db: AppDatabase) {
             )
         }
         if (remember) {
-            selected.mapNotNull { it.merchant?.trim()?.takeIf { m -> m.isNotEmpty() } }.distinct().forEach { merchant ->
+            selected.filter { !it.merchant.isNullOrBlank() }.distinctBy { it.merchant!!.trim() }.forEach { t ->
+                val merchant = t.merchant!!.trim()
+                val isIncome = ruleDirection(category, t.isIncome)
                 val existing = rules.getByMerchant(merchant)
                 val keep = existing.firstOrNull()
                 rules.upsert(
-                    keep?.copy(categoryUid = category.uid, isIncome = category.isIncome, state = RULE_ACTIVE, dirty = true)
-                        ?: Rule(categoryUid = category.uid, isIncome = category.isIncome, merchant = merchant, state = RULE_ACTIVE)
+                    keep?.copy(categoryUid = category.uid, isIncome = isIncome, state = RULE_ACTIVE, dirty = true)
+                        ?: Rule(categoryUid = category.uid, isIncome = isIncome, merchant = merchant, state = RULE_ACTIVE)
                 )
                 existing.drop(1).filter { it.state != RULE_REJECTED }.forEach {
                     rules.upsert(it.copy(state = RULE_REJECTED, dirty = true))
@@ -59,8 +61,12 @@ class Categorizer(private val db: AppDatabase) {
     suspend fun updateRuleCategory(rule: Rule, categoryUid: String) = db.withTransaction {
         val category = categories.getByUid(categoryUid)?.takeIf { !it.deleted } ?: return@withTransaction
         val current = rules.getByUid(rule.uid) ?: return@withTransaction
-        rules.upsert(current.copy(categoryUid = category.uid, isIncome = category.isIncome, dirty = true))
+        rules.upsert(current.copy(categoryUid = category.uid, isIncome = ruleDirection(category, current.isIncome), dirty = true))
     }
+
+    /** "Eigen rekening" kan beide kanten op; dan blijft de richting van de transactie/regel staan. */
+    private fun ruleDirection(category: Category, current: Boolean) =
+        if (isInternalTransferName(category.name)) current else category.isIncome
 
     /** "T212-uitgaven altijd afronden": geldt voor nieuwe T212-transacties (de Pi rekent af). */
     suspend fun setRoundUp(enabled: Boolean, step: Long = DEFAULT_ROUND_UP_STEP) = db.withTransaction {

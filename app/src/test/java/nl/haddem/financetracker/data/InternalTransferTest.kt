@@ -2,6 +2,7 @@ package nl.haddem.financetracker.data
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -74,5 +75,36 @@ class InternalTransferTest {
         val all = dao.getActive()
         assertEquals(listOf(fromPi.uid), all.filter { isInternalTransferName(it.name) }.map { it.uid })
         assertFalse(dao.getByUid(fromPi.uid)!!.dirty)
+    }
+
+    @Test fun incomeTransferCategorizedAsInternalKeepsIncomeAndStaysOutOfTotals() = runBlocking {
+        listOf(savings, internal).forEach { dao.upsert(it) }
+        val salary = Category(name = "Salaris", isIncome = true, colorArgb = 3)
+        dao.upsert(salary)
+        val incoming = Transaction(uid = "in1", amount = 25_000, isIncome = true, category = "", note = "", date = day,
+            source = "rabo", status = STATUS_TO_CATEGORIZE, merchant = "T212")
+        db.transactionDao().insert(incoming)
+
+        // Kiesbaar voor inkomsten, precies één keer
+        val forIncome = selectableCategories(dao.getAll().first(), isIncome = true)
+        assertEquals(listOf(INTERNAL_TRANSFER_CATEGORY_NAME, "Salaris"), forIncome.map { it.name })
+        assertEquals(1, selectableCategories(dao.getAll().first(), isIncome = false).count { isInternalTransferName(it.name) })
+
+        Categorizer(db).categorize(listOf("in1"), internal.uid, remember = true)
+
+        val t = db.transactionDao().getByUid("in1")!!
+        assertTrue(t.isIncome)
+        assertEquals(internal.uid, t.categoryUid)
+        assertEquals(INTERNAL_TRANSFER_CATEGORY_NAME, t.category)
+        assertEquals(STATUS_OK, t.status)
+        // Regel houdt de richting van de transactie
+        assertTrue(db.ruleDao().getAll().first().single().isIncome)
+
+        val without = expandForTotals(base, savings, internal)
+        val with = expandForTotals(base + t, savings, internal)
+        assertEquals(balanceOf(without), balanceOf(with))
+        assertEquals(totalIncome(without), totalIncome(with))
+        assertEquals(totalExpense(without), totalExpense(with))
+        assertEquals(savingsEntries(without), savingsEntries(with))
     }
 }
