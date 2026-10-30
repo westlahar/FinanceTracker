@@ -17,6 +17,8 @@ import nl.haddem.financetracker.data.formatCents
 import nl.haddem.financetracker.sync.BudgetData
 import nl.haddem.financetracker.sync.CategoryData
 import nl.haddem.financetracker.sync.RemoteRecord
+import nl.haddem.financetracker.sync.RuleData
+import nl.haddem.financetracker.sync.SettingData
 import nl.haddem.financetracker.sync.SyncJson
 import nl.haddem.financetracker.sync.TransactionData
 import java.text.SimpleDateFormat
@@ -153,6 +155,8 @@ fun ConflictScreen(
                             when (conflict.type) {
                                 "transaction" -> "Transactie"
                                 "category" -> if (isName) "Categorie met dezelfde naam" else "Categorie"
+                                "setting" -> "Instelling afronden"
+                                "rule" -> "Regel"
                                 else -> "Begroting"
                             },
                             style = MaterialTheme.typography.titleMedium
@@ -184,6 +188,8 @@ private fun describeRemote(r: RemoteRecord): String {
             (if (d.note.isNotBlank()) " · ${d.note}" else "")
         is CategoryData -> d.name
         is BudgetData -> formatCents(d.amount)
+        is SettingData -> if (d.enabled) "Afronden aan (stap ${formatCents(d.step)})" else "Afronden uit"
+        is RuleData -> "Regel ${d.merchant ?: ""} (${d.state})"
         null -> "—"
     }
 }

@@ -11,6 +11,8 @@ interface SyncStore {
     suspend fun markPushed(sent: LocalRecord, newVersion: Int)
     suspend fun hasConflict(uid: String): Boolean
     suspend fun saveConflict(type: RecordType, uid: String, kind: ConflictKind, server: RemoteRecord?)
+    /** De Pi kent dit record al onder [existingUid] (duplicate_external_id): lokale dubbele weg. */
+    suspend fun dropDuplicate(sent: LocalRecord, existingUid: String)
     suspend fun lastSeq(): Long
     suspend fun saveLastSeq(seq: Long)
 }
@@ -48,15 +50,19 @@ data class SyncReport(
     val pulled: Int = 0,
     val pushed: Int = 0,
     val conflicts: Int = 0,
-    val invalid: List<String> = emptyList()
+    val invalid: List<String> = emptyList(),
+    val schema: Int = 1
 )
 
 class SyncEngine(private val api: SyncApi, private val store: SyncStore) {
 
     suspend fun sync(): SyncReport {
+        val schema = api.health().schema
+        if (schema < 1) throw SyncHttpException(0, "Onbekend schema $schema")
+        val effective = minOf(schema, SCHEMA_VERSION)
         val (pulled, pullConflicts) = pull()
-        val push = push()
-        return push.copy(pulled = pulled, conflicts = pullConflicts + push.conflicts)
+        val push = push(effective)
+        return push.copy(pulled = pulled, conflicts = pullConflicts + push.conflicts, schema = effective)
     }
 
     private suspend fun pull(): Pair<Int, Int> {
@@ -86,15 +92,17 @@ class SyncEngine(private val api: SyncApi, private val store: SyncStore) {
         return applied to conflicts
     }
 
-    private suspend fun push(): SyncReport {
+    private suspend fun push(schema: Int): SyncReport {
         // Nooit verstuurde records die lokaal al weg zijn, hoeven niet naar de Pi.
-        val pending = store.pendingChanges().filterNot { it.version == 0 && it.deleted }
+        val pending = store.pendingChanges()
+            .filterNot { it.version == 0 && it.deleted }
+            .filter { it.type.supportedBy(schema) }
         var pushed = 0
         var conflicts = 0
         val invalid = mutableListOf<String>()
-        for (batch in batches(pending)) {
+        for (batch in batches(pending, schema)) {
             val sentByUid = batch.associateBy { it.uid }
-            val results = api.push(batch.map { it.toPush() })
+            val results = api.push(batch.map { it.toPush() }, schema)
             for (result in results) {
                 val sent = sentByUid[result.uid] ?: continue
                 when (result.status) {
@@ -108,7 +116,14 @@ class SyncEngine(private val api: SyncApi, private val store: SyncStore) {
                         store.saveConflict(sent.type, sent.uid, kind, server)
                         conflicts++
                     }
-                    PushStatus.INVALID -> invalid += "${sent.type.wire} ${sent.uid}: ${result.error ?: "invalid"}"
+                    PushStatus.INVALID, PushStatus.FORBIDDEN -> {
+                        val existing = result.existingUid
+                        if (result.error == "duplicate_external_id" && existing != null) {
+                            store.dropDuplicate(sent, existing)
+                        } else {
+                            invalid += "${sent.type.wire} ${sent.uid}: ${result.error ?: result.status.name.lowercase()}"
+                        }
+                    }
                 }
             }
         }
@@ -116,10 +131,10 @@ class SyncEngine(private val api: SyncApi, private val store: SyncStore) {
     }
 
     /** Max 500 records en ruim onder 1 MB per POST. */
-    private fun batches(records: List<LocalRecord>): List<List<LocalRecord>> {
+    private fun batches(records: List<LocalRecord>, schema: Int): List<List<LocalRecord>> {
         val result = mutableListOf<List<LocalRecord>>()
         fun split(chunk: List<LocalRecord>) {
-            val size = SyncJson.encodePush(chunk.map { it.toPush() }).toByteArray().size
+            val size = SyncJson.encodePush(chunk.map { it.toPush() }, schema).toByteArray().size
             if (size <= MAX_BODY_BYTES || chunk.size == 1) result += chunk
             else {
                 split(chunk.subList(0, chunk.size / 2))

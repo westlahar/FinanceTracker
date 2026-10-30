@@ -29,9 +29,11 @@ fun parseEurosToCents(text: String): Long? {
     }
 }
 
-/** Afronden naar hele euro omhoog; restant in centen (0 als al rond). */
-fun roundUpRemainderCents(amountCents: Long): Long {
-    if (amountCents <= 0L) return 0L
-    val rounded = ((amountCents + 99) / 100) * 100
-    return rounded - amountCents
+/**
+ * Afronden omhoog op [step] centen; restant in centen (0 als al rond).
+ * Zelfde formule als de Pi: (step - |amount| % step) % step.
+ */
+fun roundUpRemainderCents(amountCents: Long, step: Long = 100L): Long {
+    if (amountCents == 0L || step <= 0L) return 0L
+    return (step - kotlin.math.abs(amountCents) % step) % step
 }

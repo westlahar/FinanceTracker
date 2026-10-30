@@ -22,8 +22,8 @@ class HttpSyncApi(
     override suspend fun changes(since: Long, limit: Int): ChangesPage =
         SyncJson.decodeChanges(request("GET", "/v1/changes?since=$since&limit=$limit", null, auth = true), since)
 
-    override suspend fun push(records: List<PushRecord>): List<PushResult> =
-        SyncJson.decodePushResults(request("POST", "/v1/changes", SyncJson.encodePush(records), auth = true))
+    override suspend fun push(records: List<PushRecord>, schema: Int): List<PushResult> =
+        SyncJson.decodePushResults(request("POST", "/v1/changes", SyncJson.encodePush(records, schema), auth = true))
 
     private suspend fun request(method: String, path: String, body: String?, auth: Boolean): String =
         withContext(Dispatchers.IO) {

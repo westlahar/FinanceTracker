@@ -1,0 +1,70 @@
+package nl.haddem.financetracker.data
+
+import androidx.room.withTransaction
+
+/** Acties voor "Te categoriseren", regels en de afrondingsinstelling. */
+class Categorizer(private val db: AppDatabase) {
+    private val transactions = db.transactionDao()
+    private val categories = db.categoryDao()
+    private val rules = db.ruleDao()
+    private val settings = db.roundUpSettingDao()
+
+    /**
+     * Wijs één categorie toe aan alle gekozen transacties. Met [remember] wordt per
+     * winkel een actieve regel gemaakt, zodat de Pi dit voortaan zelf kan doen.
+     */
+    suspend fun categorize(uids: List<String>, categoryUid: String, remember: Boolean = false) = db.withTransaction {
+        val category = categories.getByUid(categoryUid)?.takeIf { !it.deleted } ?: return@withTransaction
+        val selected = transactions.getByUids(uids).filter { !it.deleted }
+        selected.forEach {
+            transactions.insert(
+                it.copy(status = STATUS_OK, categoryUid = category.uid, category = category.name, dirty = true)
+            )
+        }
+        if (remember) {
+            selected.mapNotNull { it.merchant?.trim()?.takeIf { m -> m.isNotEmpty() } }.distinct().forEach { merchant ->
+                rules.upsert(Rule(categoryUid = category.uid, isIncome = category.isIncome, merchant = merchant, state = RULE_ACTIVE))
+            }
+        }
+    }
+
+    /** "Alles met suggestie bevestigen": alleen transacties met een bestaande voorgestelde categorie. */
+    suspend fun confirmAllSuggestions(toCategorize: List<Transaction>): Int {
+        var count = 0
+        toCategorize.filter { it.needsCategory }.groupBy { it.suggestedCategoryUid }.forEach { (suggested, list) ->
+            if (suggested != null && categories.getByUid(suggested)?.deleted == false) {
+                categorize(list.map { it.uid }, suggested)
+                count += list.size
+            }
+        }
+        return count
+    }
+
+    suspend fun setRuleState(rule: Rule, state: String) {
+        val current = rules.getByUid(rule.uid) ?: return
+        rules.upsert(current.copy(state = state, dirty = true))
+    }
+
+    /** "T212-uitgaven altijd afronden": geldt voor nieuwe T212-transacties (de Pi rekent af). */
+    suspend fun setRoundUp(enabled: Boolean, step: Long = DEFAULT_ROUND_UP_STEP) = db.withTransaction {
+        val savings = categories.findActive(SAVINGS_CATEGORY_NAME, false)
+        val existing = settings.getByUid(ROUND_UP_SETTING_UID)
+        settings.upsert(
+            existing?.copy(
+                enabled = enabled, step = step,
+                savingsCategoryUid = existing.savingsCategoryUid ?: savings?.uid,
+                deleted = false, dirty = true
+            ) ?: RoundUpSetting(enabled = enabled, step = step, savingsCategoryUid = savings?.uid)
+        )
+    }
+
+    /** Winkelnamen uit een T212-CSV toepassen op de gekoppelde transacties. */
+    suspend fun applyMerchants(matches: List<T212Csv.Match>) = db.withTransaction {
+        matches.forEach { m ->
+            val current = transactions.getByUid(m.transaction.uid) ?: return@forEach
+            if (current.merchant != m.line.merchant) {
+                transactions.insert(current.copy(merchant = m.line.merchant, dirty = true))
+            }
+        }
+    }
+}

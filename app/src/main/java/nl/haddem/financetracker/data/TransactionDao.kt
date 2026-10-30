@@ -32,4 +32,16 @@ interface TransactionDao {
     /** Alleen de lokale weergavenaam bijwerken (na hernoemen op de Pi). */
     @Query("UPDATE transactions SET category = :name WHERE categoryUid = :categoryUid")
     suspend fun refreshCategoryName(categoryUid: String, name: String)
+
+    @Query("SELECT * FROM transactions WHERE deleted = 0 AND status = 'to_categorize' ORDER BY date DESC")
+    fun getToCategorize(): Flow<List<Transaction>>
+
+    @Query("SELECT * FROM transactions WHERE deleted = 0 AND source = 't212'")
+    suspend fun getT212(): List<Transaction>
+
+    @Query("SELECT * FROM transactions WHERE uid IN (:uids)")
+    suspend fun getByUids(uids: List<String>): List<Transaction>
+
+    @Query("DELETE FROM transactions WHERE uid = :uid")
+    suspend fun hardDelete(uid: String)
 }

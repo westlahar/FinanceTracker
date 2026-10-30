@@ -13,7 +13,8 @@ class SyncJsonTest {
                     PushRecord(RecordType.CATEGORY, "c", 2, false, CategoryData("Boodschappen", false, -1)),
                     PushRecord(RecordType.BUDGET, "b", 1, false, BudgetData("c", false, 20000)),
                     PushRecord(RecordType.TRANSACTION, "d", 3, true, null)
-                )
+                ),
+                schema = 1
             )
         )
         val records = json.getJSONArray("records")
@@ -53,5 +54,50 @@ class SyncJsonTest {
     @Test fun remoteRoundTrip() {
         val r = RemoteRecord(RecordType.TRANSACTION, "u", 3, 9, 100, "app", false, TransactionData(5, true, "c", "Salaris", "n", 1))
         assertEquals(r, SyncJson.decodeRemote(SyncJson.encodeRemote(r)))
+    }
+
+    @Test fun schema2SendsNewFieldsAndNullCategoryWhenToCategorize() {
+        val t = TransactionData(
+            amount = 1245, isIncome = false, categoryUid = "", category = "", note = "", date = 5,
+            source = "t212", externalId = "e1", status = "to_categorize", suggestedCategoryUid = "s", merchant = "AH", roundUpAmount = 55
+        )
+        val data = JSONObject(SyncJson.encodePush(listOf(PushRecord(RecordType.TRANSACTION, "a", 0, false, t)), schema = 2))
+            .getJSONArray("records").getJSONObject(0).getJSONObject("data")
+        assertEquals(
+            setOf("amount", "isIncome", "categoryUid", "category", "note", "date", "source", "externalId", "status",
+                "suggestedCategoryUid", "merchant", "roundUpAmount"),
+            data.keys().asSequence().toSet()
+        )
+        assertTrue(data.isNull("categoryUid"))
+        assertEquals(55, data.getLong("roundUpAmount"))
+        // Rondreis zonder verlies
+        assertEquals(t, SyncJson.decodeData(RecordType.TRANSACTION, data))
+    }
+
+    @Test fun schema1RecordsGetSchema2Defaults() {
+        val d = SyncJson.decodeData(RecordType.TRANSACTION, JSONObject("""{"amount":5,"isIncome":false,"categoryUid":"c","date":1}""")) as TransactionData
+        assertEquals("manual", d.source); assertEquals("ok", d.status); assertEquals(0L, d.roundUpAmount)
+        assertNull(d.externalId); assertNull(d.merchant); assertNull(d.suggestedCategoryUid)
+        assertEquals("", d.note)
+    }
+
+    @Test fun settingAndRuleRoundTrip() {
+        val s = SettingData(true, 100, "sav")
+        val r = RuleData("c", false, 100, 2000, "07:00", "10:00", listOf(1, 2, 3, 4, 5), "AH", 3, "proposed")
+        assertEquals(setOf("enabled", "step", "savingsCategoryUid"), SyncJson.encodeData(s).keys().asSequence().toSet())
+        assertEquals(s, SyncJson.decodeData(RecordType.SETTING, SyncJson.encodeData(s)))
+        assertEquals(r, SyncJson.decodeData(RecordType.RULE, SyncJson.encodeData(r)))
+        assertEquals("setting", RecordType.SETTING.wire)
+    }
+
+    @Test fun parsesSchema2Results() {
+        val results = SyncJson.decodePushResults(
+            """{"schema":2,"results":[{"uid":"x","status":"invalid","error":"duplicate_external_id","existingUid":"old"},
+               {"uid":"y","status":"forbidden","error":"forbidden"},
+               {"uid":"z","status":"invalid","error":"bad_round_up","expected":55}]}"""
+        )
+        assertEquals("old", results[0].existingUid)
+        assertEquals(PushStatus.FORBIDDEN, results[1].status)
+        assertEquals("bad_round_up", results[2].error)
     }
 }

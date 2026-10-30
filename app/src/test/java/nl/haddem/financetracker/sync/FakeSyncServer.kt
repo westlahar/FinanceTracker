@@ -1,7 +1,7 @@
 package nl.haddem.financetracker.sync
 
-/** In-memory Pi-server volgens het afgesproken protocol (schema 1). */
-class FakeSyncServer(private val tokenName: String = "app") : SyncApi {
+/** In-memory Pi-server volgens het afgesproken protocol (schema 1 en 2). */
+class FakeSyncServer(private val tokenName: String = "app", var schema: Int = SCHEMA_VERSION) : SyncApi {
     data class Stored(val record: RemoteRecord)
 
     val records = linkedMapOf<String, RemoteRecord>()
@@ -11,7 +11,8 @@ class FakeSyncServer(private val tokenName: String = "app") : SyncApi {
     /** Hook om "tijdens het versturen" iets te doen. */
     var beforePushReturns: suspend () -> Unit = {}
 
-    override suspend fun health() = Health(true, seq, SCHEMA_VERSION)
+    override suspend fun health() = Health(true, seq, schema)
+    val pushSchemas = mutableListOf<Int>()
 
     override suspend fun changes(since: Long, limit: Int): ChangesPage {
         val all = records.values.filter { it.seq > since }.sortedBy { it.seq }
@@ -20,8 +21,9 @@ class FakeSyncServer(private val tokenName: String = "app") : SyncApi {
         return ChangesPage(page, seq, more, page.lastOrNull()?.seq ?: since)
     }
 
-    override suspend fun push(records: List<PushRecord>): List<PushResult> {
+    override suspend fun push(records: List<PushRecord>, schema: Int): List<PushResult> {
         pushes += records
+        pushSchemas += schema
         val results = records.map { accept(it, tokenName) }
         beforePushReturns()
         return results
@@ -41,6 +43,17 @@ class FakeSyncServer(private val tokenName: String = "app") : SyncApi {
         }
         if ((current?.version ?: 0) != p.baseVersion) {
             return PushResult(p.uid, PushStatus.CONFLICT, current?.version, null, current)
+        }
+        if (p.type == RecordType.TRANSACTION && data is TransactionData && data.externalId != null) {
+            // externalId blijft bezet, ook na verwijderen.
+            val taken = records.values.firstOrNull {
+                it.uid != p.uid && it.type == RecordType.TRANSACTION &&
+                    (it.data as? TransactionData)?.let { d -> d.source == data.source && d.externalId == data.externalId } == true
+            }
+            if (taken != null) return PushResult(p.uid, PushStatus.INVALID, null, null, null, error = "duplicate_external_id", existingUid = taken.uid)
+        }
+        if (p.type == RecordType.TRANSACTION && data is TransactionData && data.categoryUid.isEmpty() && data.status != "to_categorize") {
+            return PushResult(p.uid, PushStatus.INVALID, null, null, null, error = "missing_field:categoryUid")
         }
         if (p.type == RecordType.CATEGORY && !p.deleted && data is CategoryData) {
             val clash = records.values.firstOrNull {

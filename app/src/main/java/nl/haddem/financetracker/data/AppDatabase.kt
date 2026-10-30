@@ -8,8 +8,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [Transaction::class, Category::class, Budget::class, SyncConflict::class],
-    version = 5,
+    entities = [Transaction::class, Category::class, Budget::class, SyncConflict::class, RoundUpSetting::class, Rule::class],
+    version = 6,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -17,6 +17,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun categoryDao(): CategoryDao
     abstract fun budgetDao(): BudgetDao
     abstract fun syncConflictDao(): SyncConflictDao
+    abstract fun roundUpSettingDao(): RoundUpSettingDao
+    abstract fun ruleDao(): RuleDao
 
     companion object {
         @Volatile
@@ -226,7 +228,43 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        internal val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+        /** v6: sync schema 2 (T212-velden, afrondingsinstelling, regels). Bestaande rijen = handmatig, ok. */
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                listOf(
+                    "`source` TEXT NOT NULL DEFAULT 'manual'",
+                    "`externalId` TEXT",
+                    "`status` TEXT NOT NULL DEFAULT 'ok'",
+                    "`suggestedCategoryUid` TEXT",
+                    "`merchant` TEXT",
+                    "`roundUpAmount` INTEGER NOT NULL DEFAULT 0"
+                ).forEach { db.execSQL("ALTER TABLE `transactions` ADD COLUMN $it") }
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `round_up_setting` (
+                        `uid` TEXT NOT NULL, `enabled` INTEGER NOT NULL, `step` INTEGER NOT NULL,
+                        `savingsCategoryUid` TEXT, `version` INTEGER NOT NULL, `deleted` INTEGER NOT NULL,
+                        `dirty` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `updatedBy` TEXT NOT NULL,
+                        PRIMARY KEY(`uid`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `rules` (
+                        `uid` TEXT NOT NULL, `categoryUid` TEXT NOT NULL, `isIncome` INTEGER NOT NULL,
+                        `minAmount` INTEGER, `maxAmount` INTEGER, `timeFrom` TEXT, `timeTo` TEXT,
+                        `weekdays` TEXT NOT NULL, `merchant` TEXT, `priority` INTEGER NOT NULL,
+                        `state` TEXT NOT NULL, `version` INTEGER NOT NULL, `deleted` INTEGER NOT NULL,
+                        `dirty` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `updatedBy` TEXT NOT NULL,
+                        PRIMARY KEY(`uid`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        internal val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {

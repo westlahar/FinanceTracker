@@ -26,12 +26,14 @@ class MigrationTest {
      * Room voert daarna bij het openen de migratie uit en valideert het v5-schema
      * tegen de entities (gooit een exception bij elk verschil).
      */
-    private fun createV4(fill: (SupportSQLiteDatabase) -> Unit) {
+    private fun createV4(fill: (SupportSQLiteDatabase) -> Unit) = createAt(4, fill)
+
+    private fun createAt(version: Int, fill: (SupportSQLiteDatabase) -> Unit) {
         context.deleteDatabase(dbName)
-        val schema = JSONObject(File("schemas/nl.haddem.financetracker.data.AppDatabase/4.json").readText())
+        val schema = JSONObject(File("schemas/nl.haddem.financetracker.data.AppDatabase/$version.json").readText())
             .getJSONObject("database")
         val config = SupportSQLiteOpenHelper.Configuration.builder(context).name(dbName)
-            .callback(object : SupportSQLiteOpenHelper.Callback(4) {
+            .callback(object : SupportSQLiteOpenHelper.Callback(version) {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     val entities = schema.getJSONArray("entities")
                     for (i in 0 until entities.length()) {
@@ -102,6 +104,28 @@ class MigrationTest {
         createV4 { }
         val db = openV5()
         runBlocking { assertEquals(0, db.categoryDao().countAll()) }
+        db.close()
+    }
+
+    @Test
+    fun migrate5To6DefaultsExistingRowsToManualOk() {
+        createAt(5) { db ->
+            db.execSQL("INSERT INTO categories (id, name, isIncome, colorArgb, uid, version, deleted, dirty, updatedAt, updatedBy) VALUES (1, 'Boodschappen', 0, 11, 'c1', 3, 0, 0, 5, 'app')")
+            db.execSQL("INSERT INTO transactions (id, amount, isIncome, category, note, date, categoryUid, uid, version, deleted, dirty, updatedAt, updatedBy) VALUES (1, 1250, 0, 'Boodschappen', 'AH', 100, 'c1', 't1', 2, 0, 0, 5, 'app')")
+        }
+        val db = openV5() // opent met alle migraties t/m de huidige versie
+        runBlocking {
+            val t = db.transactionDao().getByUid("t1")!!
+            assertEquals("manual", t.source)
+            assertEquals("ok", t.status)
+            assertEquals(0L, t.roundUpAmount)
+            assertNull(t.externalId); assertNull(t.merchant); assertNull(t.suggestedCategoryUid)
+            // Sync-staat blijft behouden: geen onnodige herverzending.
+            assertEquals(2, t.version)
+            assertFalse(t.dirty)
+            assertNull(db.roundUpSettingDao().getByUid(ROUND_UP_SETTING_UID))
+            assertTrue(db.ruleDao().getAll().first().isEmpty())
+        }
         db.close()
     }
 }

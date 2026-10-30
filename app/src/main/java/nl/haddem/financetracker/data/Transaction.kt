@@ -25,5 +25,25 @@ data class Transaction(
     /** True zolang de Pi deze wijziging nog niet heeft. */
     @ColumnInfo(defaultValue = "1") val dirty: Boolean = true,
     @ColumnInfo(defaultValue = "0") val updatedAt: Long = 0,
-    @ColumnInfo(defaultValue = "") val updatedBy: String = ""
-)
+    @ColumnInfo(defaultValue = "") val updatedBy: String = "",
+    // ---- schema 2 ----
+    /** "manual" of "t212". */
+    @ColumnInfo(defaultValue = SOURCE_MANUAL) val source: String = SOURCE_MANUAL,
+    /** Id bij de bron (bijv. T212); uniek per bron op de Pi. */
+    val externalId: String? = null,
+    /** "ok" of "to_categorize". */
+    @ColumnInfo(defaultValue = STATUS_OK) val status: String = STATUS_OK,
+    val suggestedCategoryUid: String? = null,
+    val merchant: String? = null,
+    /** Afrondingsbedrag in centen dat naar Sparen gaat (alleen T212). */
+    @ColumnInfo(defaultValue = "0") val roundUpAmount: Long = 0
+) {
+    val needsCategory: Boolean get() = status == STATUS_TO_CATEGORIZE
+}
+
+const val SOURCE_MANUAL = "manual"
+const val SOURCE_T212 = "t212"
+const val STATUS_OK = "ok"
+const val STATUS_TO_CATEGORIZE = "to_categorize"
+/** Weergavenaam voor transacties zonder categorie. */
+const val TO_CATEGORIZE_LABEL = "Te categoriseren"

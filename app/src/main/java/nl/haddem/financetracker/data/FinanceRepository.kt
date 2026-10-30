@@ -2,6 +2,7 @@ package nl.haddem.financetracker.data
 
 import android.content.Context
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import nl.haddem.financetracker.sync.HttpSyncApi
@@ -31,6 +32,21 @@ class FinanceRepository(context: Context) {
     val categories: Flow<List<Category>> = categoryDao.getAll()
     val budgets: Flow<List<Budget>> = budgetDao.getAll()
     val conflicts: Flow<List<SyncConflict>> = conflictDao.getAll()
+    val roundUpSetting: Flow<RoundUpSetting?> = db.roundUpSettingDao().observe()
+    val rules: Flow<List<Rule>> = db.ruleDao().getAll()
+    val toCategorize: Flow<List<Transaction>> = transactionDao.getToCategorize()
+    private val categorizer = Categorizer(db)
+
+    /**
+     * Alle transacties zoals ze in totalen tellen (saldo, categorieën, boog, taart, Sparen):
+     * T212-afrondingen uitgeklapt naar de spaarcategorie. Zie [expandForTotals].
+     */
+    val ledger: Flow<List<Transaction>> =
+        combine(transactions, categories, roundUpSetting) { tx, cats, setting ->
+            val savings = cats.firstOrNull { it.uid == setting?.savingsCategoryUid && !it.deleted }
+                ?: cats.firstOrNull { !it.deleted && !it.isIncome && it.name == SAVINGS_CATEGORY_NAME }
+            expandForTotals(tx, savings)
+        }
 
     fun getSalaryDay(default: Int = 25): Int = prefs.getInt("salary_day", default)
 
@@ -110,10 +126,32 @@ class FinanceRepository(context: Context) {
                 categoryUid = categoryUid,
                 note = transaction.note,
                 date = transaction.date,
+                // Gekozen categorie = gecategoriseerd.
+                status = if (categoryUid.isNotEmpty()) STATUS_OK else existing.status,
+                // Bedrag van een T212-uitgave aangepast: afronding opnieuw berekenen zoals de Pi.
+                roundUpAmount = if (existing.source == SOURCE_T212 && existing.amount != transaction.amount)
+                    roundUpAmountFor(transaction.amount, db.roundUpSettingDao().getByUid(ROUND_UP_SETTING_UID))
+                else existing.roundUpAmount,
                 dirty = true
             )
         )
     }
+
+    // ---- Te categoriseren / regels / T212 ----
+
+    suspend fun categorize(uids: List<String>, categoryUid: String, remember: Boolean) =
+        categorizer.categorize(uids, categoryUid, remember)
+
+    suspend fun confirmAllSuggestions(list: List<Transaction>) = categorizer.confirmAllSuggestions(list)
+
+    suspend fun setRuleState(rule: Rule, state: String) = categorizer.setRuleState(rule, state)
+
+    suspend fun setRoundUp(enabled: Boolean) = categorizer.setRoundUp(enabled)
+
+    suspend fun matchT212Csv(text: String): T212Csv.Result =
+        T212Csv.match(T212Csv.parse(text), transactionDao.getT212())
+
+    suspend fun applyMerchants(matches: List<T212Csv.Match>) = categorizer.applyMerchants(matches)
 
     /** Zacht verwijderen (tombstone), zodat de Pi het verwijderen ook krijgt. */
     suspend fun deleteTransaction(transaction: Transaction) {
@@ -186,4 +224,6 @@ class FinanceRepository(context: Context) {
     suspend fun localTransaction(uid: String) = transactionDao.getByUid(uid)
     suspend fun localCategory(uid: String) = categoryDao.getByUid(uid)
     suspend fun localBudget(uid: String) = budgetDao.getByUid(uid)
+    suspend fun localSetting(uid: String) = db.roundUpSettingDao().getByUid(uid)
+    suspend fun localRule(uid: String) = db.ruleDao().getByUid(uid)
 }
