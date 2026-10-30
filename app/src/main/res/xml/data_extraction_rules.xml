@@ -3,6 +3,8 @@
     <cloud-backup>
         <!-- Sync-instellingen (versleuteld token) nooit in een back-up. -->
         <exclude domain="sharedpref" path="sync_prefs.xml" />
+        <!-- Financiële gegevens nooit naar Google-cloudback-up. -->
+        <exclude domain="database" path="." />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="sync_prefs.xml" />

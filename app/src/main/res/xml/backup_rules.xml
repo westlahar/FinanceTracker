@@ -2,4 +2,6 @@
 <full-backup-content>
     <!-- Sync-instellingen (versleuteld token) nooit in een back-up. -->
     <exclude domain="sharedpref" path="sync_prefs.xml" />
+    <!-- Financiële gegevens nooit naar Google-cloudback-up. -->
+    <exclude domain="database" path="." />
 </full-backup-content>
