@@ -8,20 +8,21 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [Transaction::class, Category::class, Budget::class],
-    version = 4,
-    exportSchema = false
+    entities = [Transaction::class, Category::class, Budget::class, SyncConflict::class],
+    version = 5,
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun transactionDao(): TransactionDao
     abstract fun categoryDao(): CategoryDao
     abstract fun budgetDao(): BudgetDao
+    abstract fun syncConflictDao(): SyncConflictDao
 
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
-        private val MIGRATION_1_2 = object : Migration(1, 2) {
+        internal val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     """
@@ -36,7 +37,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_2_3 = object : Migration(2, 3) {
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     """
@@ -94,7 +95,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_3_4 = object : Migration(3, 4) {
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 val fallback = 0xFF78909C.toInt()
                 db.execSQL(
@@ -121,11 +122,111 @@ abstract class AppDatabase : RoomDatabase() {
                 defaults.forEach { (name, color) ->
                     db.execSQL(
                         "UPDATE `categories` SET `colorArgb` = ? WHERE `name` = ?",
-                        arrayOf(color, name)
+                        arrayOf<Any>(color, name)
                     )
                 }
             }
         }
+
+        /**
+         * v5: sync met de Pi. Elk record krijgt een uid (kleine-letter-UUID), version,
+         * deleted (tombstone) en dirty. Transacties en budgetten verwijzen via categoryUid.
+         * Bestaande rijen zijn dirty, zodat ze bij de eerste sync naar de Pi gaan.
+         */
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val syncColumns = listOf(
+                    "`uid` TEXT NOT NULL DEFAULT ''",
+                    "`version` INTEGER NOT NULL DEFAULT 0",
+                    "`deleted` INTEGER NOT NULL DEFAULT 0",
+                    "`dirty` INTEGER NOT NULL DEFAULT 1",
+                    "`updatedAt` INTEGER NOT NULL DEFAULT 0",
+                    "`updatedBy` TEXT NOT NULL DEFAULT ''"
+                )
+
+                // Categorieën: categorienamen die alleen in transacties/budgetten voorkomen
+                // krijgen een eigen categorie, zodat elke verwijzing een uid heeft.
+                syncColumns.forEach { db.execSQL("ALTER TABLE `categories` ADD COLUMN $it") }
+                val fallback = 0xFF78909C.toInt()
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `categories` (`name`, `isIncome`, `colorArgb`)
+                    SELECT DISTINCT `category`, `isIncome`, $fallback FROM `transactions`
+                    UNION
+                    SELECT DISTINCT `categoryName`, `isIncome`, $fallback FROM `budgets`
+                    """.trimIndent()
+                )
+                backfillUids(db, "categories")
+                db.execSQL("DROP INDEX IF EXISTS `index_categories_name_isIncome`")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_categories_uid` ON `categories` (`uid`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_categories_name_isIncome` ON `categories` (`name`, `isIncome`)")
+
+                // Transacties
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `categoryUid` TEXT NOT NULL DEFAULT ''")
+                syncColumns.forEach { db.execSQL("ALTER TABLE `transactions` ADD COLUMN $it") }
+                backfillUids(db, "transactions")
+                db.execSQL(
+                    """
+                    UPDATE `transactions` SET `categoryUid` = COALESCE((
+                        SELECT c.`uid` FROM `categories` c
+                        WHERE c.`name` = `transactions`.`category` AND c.`isIncome` = `transactions`.`isIncome`
+                    ), '')
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_transactions_uid` ON `transactions` (`uid`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_categoryUid` ON `transactions` (`categoryUid`)")
+
+                // Budgetten: nieuwe primaire sleutel (uid), dus tabel opnieuw opbouwen.
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `budgets_new` (
+                        `uid` TEXT NOT NULL, `categoryUid` TEXT NOT NULL, `categoryName` TEXT NOT NULL,
+                        `isIncome` INTEGER NOT NULL, `amount` INTEGER NOT NULL, `version` INTEGER NOT NULL,
+                        `deleted` INTEGER NOT NULL, `dirty` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL,
+                        `updatedBy` TEXT NOT NULL, PRIMARY KEY(`uid`)
+                    )
+                    """.trimIndent()
+                )
+                val oldBudgets = mutableListOf<Triple<String, Int, Long>>()
+                db.query("SELECT `categoryName`, `isIncome`, `amount` FROM `budgets`").use { c ->
+                    while (c.moveToNext()) oldBudgets += Triple(c.getString(0), c.getInt(1), c.getLong(2))
+                }
+                oldBudgets.forEach { (name, isIncome, amount) ->
+                    db.execSQL(
+                        """
+                        INSERT INTO `budgets_new` VALUES (?, COALESCE((
+                            SELECT `uid` FROM `categories` WHERE `name` = ? AND `isIncome` = ?
+                        ), ''), ?, ?, ?, 0, 0, 1, 0, '')
+                        """.trimIndent(),
+                        arrayOf<Any>(newUid(), name, isIncome, name, isIncome, amount)
+                    )
+                }
+                db.execSQL("DROP TABLE `budgets`")
+                db.execSQL("ALTER TABLE `budgets_new` RENAME TO `budgets`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_budgets_categoryUid_isIncome` ON `budgets` (`categoryUid`, `isIncome`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sync_conflicts` (
+                        `uid` TEXT NOT NULL, `type` TEXT NOT NULL, `kind` TEXT NOT NULL,
+                        `serverJson` TEXT, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`uid`)
+                    )
+                    """.trimIndent()
+                )
+            }
+
+            private fun backfillUids(db: SupportSQLiteDatabase, table: String) {
+                val ids = mutableListOf<Long>()
+                db.query("SELECT `id` FROM `$table` WHERE `uid` = ''").use { c ->
+                    while (c.moveToNext()) ids += c.getLong(0)
+                }
+                ids.forEach { id ->
+                    db.execSQL("UPDATE `$table` SET `uid` = ? WHERE `id` = ?", arrayOf<Any>(newUid(), id))
+                }
+            }
+        }
+
+        internal val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -134,7 +235,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "finance_tracker_db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(*ALL_MIGRATIONS)
                     .build()
                 INSTANCE = instance
                 instance

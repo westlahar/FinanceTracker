@@ -31,6 +31,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.ui.unit.dp
 import nl.haddem.financetracker.ui.SettingsScreen
+import nl.haddem.financetracker.ui.SyncScreen
+import nl.haddem.financetracker.ui.ConflictScreen
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -65,6 +67,8 @@ private sealed class Screen {
     data object Categories : Screen()
     data object Budget : Screen()
     data object Settings : Screen()
+    data object Sync : Screen()
+    data object Conflicts : Screen()
 }
 private fun Screen.toTabIndex(): Int = when (this) {
     is Screen.Dashboard -> 0
@@ -100,6 +104,8 @@ fun FinanceTrackerApp(viewModel: TransactionViewModel) {
     val salaryDay by viewModel.salaryDay.collectAsState()
     val themeMode by viewModel.themeMode.collectAsState()
     val budgets by viewModel.budgets.collectAsState()
+    val syncState by viewModel.syncState.collectAsState()
+    val conflicts by viewModel.conflicts.collectAsState()
 
     // Welke tab is actief (voor de bottom bar)
     val selectedTab = when (currentScreen) {
@@ -268,7 +274,31 @@ fun FinanceTrackerApp(viewModel: TransactionViewModel) {
                         onThemeModeChange = { viewModel.setThemeMode(it) },
                         onOpenBudget = { currentScreen = Screen.Budget },
                         onOpenCategories = { currentScreen = Screen.Categories },
+                        syncState = syncState,
+                        conflictCount = conflicts.size,
+                        onOpenSync = { currentScreen = Screen.Sync },
+                        onSyncNow = { viewModel.syncNow() },
                         onBack = { currentScreen = tabIndexToScreen(pagerState.currentPage) }
+                    )
+                }
+                is Screen.Sync -> {
+                    SyncScreen(
+                        state = syncState,
+                        conflicts = conflicts,
+                        onSave = { url, token, onStart -> viewModel.saveSyncSettings(url, token, onStart) },
+                        onSyncNow = { viewModel.syncNow() },
+                        onTestConnection = { viewModel.testConnection() },
+                        onOpenConflicts = { currentScreen = Screen.Conflicts },
+                        onBack = { currentScreen = Screen.Settings }
+                    )
+                }
+                is Screen.Conflicts -> {
+                    ConflictScreen(
+                        conflicts = conflicts,
+                        describeLocal = { viewModel.describeLocal(it) },
+                        onKeepLocal = { viewModel.keepLocal(it) },
+                        onUseServer = { viewModel.useServer(it) },
+                        onBack = { currentScreen = Screen.Sync }
                     )
                 }
             }

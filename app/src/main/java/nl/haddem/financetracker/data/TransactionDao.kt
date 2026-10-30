@@ -5,21 +5,31 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface TransactionDao {
-    @Query("SELECT * FROM transactions ORDER BY date DESC")
+    @Query("SELECT * FROM transactions WHERE deleted = 0 ORDER BY date DESC")
     fun getAll(): Flow<List<Transaction>>
+
+    @Query("SELECT * FROM transactions WHERE id = :id")
+    suspend fun getById(id: Long): Transaction?
+
+    @Query("SELECT * FROM transactions WHERE uid = :uid")
+    suspend fun getByUid(uid: String): Transaction?
+
+    @Query("SELECT * FROM transactions WHERE dirty = 1")
+    suspend fun getDirty(): List<Transaction>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(transaction: Transaction)
 
-    @Delete
-    suspend fun delete(transaction: Transaction)
-
     @Query(
         """
         UPDATE transactions
-        SET category = :newName
-        WHERE category = :oldName AND isIncome = :isIncome
+        SET categoryUid = :newUid, category = :newName, dirty = 1
+        WHERE categoryUid = :oldUid AND deleted = 0
         """
     )
-    suspend fun reassignCategory(oldName: String, isIncome: Boolean, newName: String)
+    suspend fun reassignCategory(oldUid: String, newUid: String, newName: String)
+
+    /** Alleen de lokale weergavenaam bijwerken (na hernoemen op de Pi). */
+    @Query("UPDATE transactions SET category = :name WHERE categoryUid = :categoryUid")
+    suspend fun refreshCategoryName(categoryUid: String, name: String)
 }

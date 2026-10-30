@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Onversleuteld HTTP alleen naar de Pi op zijn Tailscale-adres (Tailscale versleutelt zelf).
+    Al het andere verkeer moet HTTPS zijn.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">100.123.150.99</domain>
+    </domain-config>
+</network-security-config>

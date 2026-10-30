@@ -8,6 +8,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,6 +26,10 @@ fun SettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     onOpenBudget: () -> Unit,
     onOpenCategories: () -> Unit,
+    syncState: SyncUiState,
+    conflictCount: Int,
+    onOpenSync: () -> Unit,
+    onSyncNow: () -> Unit,
     onBack: () -> Unit
 ) {
     var showSalaryDayDialog by remember { mutableStateOf(false) }
@@ -93,6 +98,27 @@ fun SettingsScreen(
                 },
                 modifier = Modifier.clickable(onClick = onOpenCategories)
             )
+
+            HorizontalDivider()
+
+            ListItem(
+                headlineContent = { Text("Synchronisatie met de Pi") },
+                supportingContent = {
+                    Text(
+                        syncSummary(syncState) +
+                            if (conflictCount > 0) "\n$conflictCount conflict(en) wachten op jouw keuze" else ""
+                    )
+                },
+                leadingContent = { Icon(Icons.Default.Sync, contentDescription = null) },
+                modifier = Modifier.clickable(onClick = onOpenSync)
+            )
+            Button(
+                onClick = onSyncNow,
+                enabled = syncState.hasToken && !syncState.running,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Nu synchroniseren")
+            }
         }
     }
 

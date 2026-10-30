@@ -11,6 +11,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import nl.haddem.financetracker.data.Budget
 import nl.haddem.financetracker.data.Category
+import nl.haddem.financetracker.data.SyncConflict
+import nl.haddem.financetracker.sync.SyncHttpException
+import nl.haddem.financetracker.sync.SyncReport
+import java.io.IOException
 import nl.haddem.financetracker.data.FinanceRepository
 import nl.haddem.financetracker.data.Transaction
 import nl.haddem.financetracker.ui.theme.ThemeMode
@@ -46,10 +50,87 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
     private val _themeMode = MutableStateFlow(ThemeMode.fromPrefs(repository.getThemeMode()))
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
+    val conflicts: StateFlow<List<SyncConflict>> = repository.conflicts
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _syncState = MutableStateFlow(readSyncState(running = false))
+    val syncState: StateFlow<SyncUiState> = _syncState.asStateFlow()
+
     init {
         viewModelScope.launch {
             repository.ensureDefaultCategories()
+            val settings = repository.syncSettings
+            if (settings.syncOnStart && settings.hasToken) syncNow()
         }
+    }
+
+    private fun readSyncState(running: Boolean): SyncUiState {
+        val s = repository.syncSettings
+        return SyncUiState(
+            baseUrl = s.baseUrl,
+            hasToken = s.hasToken,
+            syncOnStart = s.syncOnStart,
+            running = running,
+            lastSyncAt = s.lastSyncAt,
+            lastStatus = s.lastStatus
+        )
+    }
+
+    fun saveSyncSettings(baseUrl: String, newToken: String?, syncOnStart: Boolean) {
+        val s = repository.syncSettings
+        s.baseUrl = baseUrl
+        if (newToken != null) s.setToken(newToken)
+        s.syncOnStart = syncOnStart
+        _syncState.value = readSyncState(_syncState.value.running)
+    }
+
+    fun syncNow() {
+        if (_syncState.value.running) return
+        _syncState.value = readSyncState(running = true)
+        viewModelScope.launch {
+            val s = repository.syncSettings
+            val status = try {
+                val report = repository.syncNow()
+                s.lastSyncAt = System.currentTimeMillis()
+                syncStatusText(report)
+            } catch (e: Exception) {
+                syncErrorText(e)
+            }
+            s.lastStatus = status
+            _syncState.value = readSyncState(running = false)
+        }
+    }
+
+    fun testConnection() {
+        if (_syncState.value.running) return
+        _syncState.value = readSyncState(running = true)
+        viewModelScope.launch {
+            val status = try {
+                val health = repository.checkHealth()
+                if (health.ok) "Pi bereikbaar (schema ${health.schema})" else "Pi antwoordt, maar meldt een probleem"
+            } catch (e: Exception) {
+                syncErrorText(e)
+            }
+            repository.syncSettings.lastStatus = status
+            _syncState.value = readSyncState(running = false)
+        }
+    }
+
+    fun keepLocal(conflict: SyncConflict) {
+        viewModelScope.launch { repository.keepLocal(conflict) }
+    }
+
+    fun useServer(conflict: SyncConflict) {
+        viewModelScope.launch { repository.useServer(conflict) }
+    }
+
+    suspend fun describeLocal(conflict: SyncConflict): String? = when (conflict.type) {
+        "transaction" -> repository.localTransaction(conflict.uid)?.let { describeTransaction(it) }
+        "category" -> repository.localCategory(conflict.uid)?.let { if (it.deleted) "Verwijderd" else it.name }
+        "budget" -> repository.localBudget(conflict.uid)?.let {
+            if (it.deleted) "Verwijderd" else "${it.categoryName}: ${nl.haddem.financetracker.data.formatCents(it.amount)}"
+        }
+        else -> null
     }
 
     fun setSalaryDay(day: Int) {
@@ -106,3 +187,32 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 }
+
+data class SyncUiState(
+    val baseUrl: String,
+    val hasToken: Boolean,
+    val syncOnStart: Boolean,
+    val running: Boolean,
+    val lastSyncAt: Long,
+    val lastStatus: String
+)
+
+internal fun syncStatusText(report: SyncReport): String = buildString {
+    append("Gelukt: ${report.pulled} binnengehaald, ${report.pushed} verstuurd")
+    if (report.conflicts > 0) append(", ${report.conflicts} conflict(en)")
+    if (report.invalid.isNotEmpty()) append(", ${report.invalid.size} geweigerd door de Pi")
+}
+
+internal fun syncErrorText(e: Exception): String = when {
+    e is SyncHttpException && e.code == 401 -> "Token ongeldig"
+    e is SyncHttpException && e.code == 413 -> "Te veel gegevens in één keer (413)"
+    e is SyncHttpException -> "Pi gaf een fout (HTTP ${e.code})"
+    e is IllegalStateException -> e.message ?: "Sync niet ingesteld"
+    e is IOException -> "Pi niet bereikbaar. Staat Tailscale aan?"
+    else -> "Sync mislukt: ${e.javaClass.simpleName}"
+}
+
+internal fun describeTransaction(t: Transaction): String =
+    if (t.deleted) "Verwijderd"
+    else "${if (t.isIncome) "+" else "-"}${nl.haddem.financetracker.data.formatCents(t.amount)} · ${t.category}" +
+        (if (t.note.isNotBlank()) " · ${t.note}" else "")
