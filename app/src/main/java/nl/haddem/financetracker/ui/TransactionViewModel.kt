@@ -84,6 +84,10 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch { repository.setRuleState(rule, state) }
     }
 
+    fun updateRuleCategory(rule: Rule, categoryUid: String) {
+        viewModelScope.launch { repository.updateRuleCategory(rule, categoryUid) }
+    }
+
     fun setRoundUp(enabled: Boolean) {
         viewModelScope.launch { repository.setRoundUp(enabled) }
     }

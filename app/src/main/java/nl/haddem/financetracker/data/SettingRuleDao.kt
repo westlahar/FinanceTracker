@@ -29,6 +29,13 @@ interface RuleDao {
     @Query("SELECT * FROM rules WHERE dirty = 1")
     suspend fun getDirty(): List<Rule>
 
+    /** Niet-verwijderde regels voor een winkel (getrimd, hoofdletterongevoelig); actieve eerst. */
+    @Query(
+        "SELECT * FROM rules WHERE deleted = 0 AND merchant IS NOT NULL AND LOWER(TRIM(merchant)) = LOWER(TRIM(:merchant)) " +
+            "ORDER BY CASE state WHEN '$RULE_ACTIVE' THEN 0 ELSE 1 END, priority DESC, uid"
+    )
+    suspend fun getByMerchant(merchant: String): List<Rule>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(rule: Rule)
 }

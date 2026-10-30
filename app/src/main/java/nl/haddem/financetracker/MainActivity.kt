@@ -328,6 +328,7 @@ fun FinanceTrackerApp(viewModel: TransactionViewModel) {
                         onCategorize = { uids, cat, remember -> viewModel.categorize(uids, cat, remember) },
                         onConfirmAllSuggestions = { viewModel.confirmAllSuggestions() },
                         onRuleState = { r, state -> viewModel.setRuleState(r, state) },
+                        onRuleCategory = { r, cat -> viewModel.updateRuleCategory(r, cat) },
                         onBack = { currentScreen = Screen.Dashboard }
                     )
                 }

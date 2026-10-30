@@ -11,7 +11,9 @@ class Categorizer(private val db: AppDatabase) {
 
     /**
      * Wijs één categorie toe aan alle gekozen transacties. Met [remember] wordt per
-     * winkel een actieve regel gemaakt, zodat de Pi dit voortaan zelf kan doen.
+     * winkel een actieve regel gemaakt, zodat de Pi dit voortaan zelf kan doen. Bestaat er al
+     * een regel voor die winkel, dan wordt die bijgewerkt (zelfde uid) en worden eventuele
+     * andere regels voor dezelfde winkel uitgezet.
      */
     suspend fun categorize(uids: List<String>, categoryUid: String, remember: Boolean = false) = db.withTransaction {
         val category = categories.getByUid(categoryUid)?.takeIf { !it.deleted } ?: return@withTransaction
@@ -23,7 +25,15 @@ class Categorizer(private val db: AppDatabase) {
         }
         if (remember) {
             selected.mapNotNull { it.merchant?.trim()?.takeIf { m -> m.isNotEmpty() } }.distinct().forEach { merchant ->
-                rules.upsert(Rule(categoryUid = category.uid, isIncome = category.isIncome, merchant = merchant, state = RULE_ACTIVE))
+                val existing = rules.getByMerchant(merchant)
+                val keep = existing.firstOrNull()
+                rules.upsert(
+                    keep?.copy(categoryUid = category.uid, isIncome = category.isIncome, state = RULE_ACTIVE, dirty = true)
+                        ?: Rule(categoryUid = category.uid, isIncome = category.isIncome, merchant = merchant, state = RULE_ACTIVE)
+                )
+                existing.drop(1).filter { it.state != RULE_REJECTED }.forEach {
+                    rules.upsert(it.copy(state = RULE_REJECTED, dirty = true))
+                }
             }
         }
     }
@@ -43,6 +53,13 @@ class Categorizer(private val db: AppDatabase) {
     suspend fun setRuleState(rule: Rule, state: String) {
         val current = rules.getByUid(rule.uid) ?: return
         rules.upsert(current.copy(state = state, dirty = true))
+    }
+
+    /** Andere categorie voor een bestaande regel; zelfde uid, zodat de Pi een update krijgt. */
+    suspend fun updateRuleCategory(rule: Rule, categoryUid: String) = db.withTransaction {
+        val category = categories.getByUid(categoryUid)?.takeIf { !it.deleted } ?: return@withTransaction
+        val current = rules.getByUid(rule.uid) ?: return@withTransaction
+        rules.upsert(current.copy(categoryUid = category.uid, isIncome = category.isIncome, dirty = true))
     }
 
     /** "T212-uitgaven altijd afronden": geldt voor nieuwe T212-transacties (de Pi rekent af). */

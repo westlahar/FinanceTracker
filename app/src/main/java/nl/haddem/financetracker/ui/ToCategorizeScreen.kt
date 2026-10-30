@@ -36,6 +36,7 @@ fun ToCategorizeScreen(
     onCategorize: (uids: List<String>, categoryUid: String, remember: Boolean) -> Unit,
     onConfirmAllSuggestions: () -> Unit,
     onRuleState: (Rule, String) -> Unit,
+    onRuleCategory: (Rule, String) -> Unit,
     onBack: () -> Unit
 ) {
     val active = categories.filter { !it.deleted }
@@ -44,6 +45,8 @@ fun ToCategorizeScreen(
     var rememberRule by remember { mutableStateOf(false) }
     var pickFor by remember { mutableStateOf<List<String>?>(null) }
     val proposed = rules.filter { it.state == RULE_PROPOSED }
+    val activeRules = rules.filter { it.state == RULE_ACTIVE }
+    var editRule by remember { mutableStateOf<Rule?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
@@ -123,16 +126,60 @@ fun ToCategorizeScreen(
                     )
                 }
             }
+            if (activeRules.isNotEmpty()) {
+                item {
+                    Text(
+                        "Actieve regels",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp)
+                    )
+                }
+                items(activeRules, key = { "active-" + it.uid }) { r ->
+                    ListItem(
+                        headlineContent = { Text("${r.merchant ?: "Elke winkel"} → ${byUid[r.categoryUid]?.name ?: "?"}") },
+                        supportingContent = { Text(describeRule(r)) },
+                        modifier = Modifier.clickable { editRule = r }
+                    )
+                }
+            }
         }
     }
 
+    editRule?.let { rule ->
+        AlertDialog(
+            onDismissRequest = { editRule = null },
+            title = { Text("Regel: ${rule.merchant ?: "Elke winkel"}") },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                    items(active.filter { it.isIncome == rule.isIncome }, key = { it.uid }) { c ->
+                        Text(
+                            if (c.uid == rule.categoryUid) "✓ ${c.name}" else c.name,
+                            Modifier.fillMaxWidth().clickable {
+                                if (c.uid != rule.categoryUid) onRuleCategory(rule, c.uid)
+                                editRule = null
+                            }.padding(12.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { editRule = null }) { Text("Annuleren") } },
+            dismissButton = {
+                TextButton(onClick = { onRuleState(rule, RULE_REJECTED); editRule = null }) { Text("Uitzetten") }
+            }
+        )
+    }
+
     pickFor?.let { uids ->
+        // Alleen categorieën met dezelfde richting (inkomen/uitgave) als de gekozen transacties.
+        val directions = transactions.filter { it.uid in uids }.map { it.isIncome }.toSet()
         AlertDialog(
             onDismissRequest = { pickFor = null },
             title = { Text("Kies categorie") },
             text = {
-                LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                    items(active.filter { !it.isIncome }, key = { it.uid }) { c ->
+                if (directions.size > 1) {
+                    Text("Je hebt inkomsten en uitgaven tegelijk gekozen. Kies alleen inkomsten of alleen uitgaven.")
+                } else LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                    items(active.filter { it.isIncome == (directions.singleOrNull() ?: false) }, key = { it.uid }) { c ->
                         Text(
                             c.name,
                             Modifier.fillMaxWidth().clickable {

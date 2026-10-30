@@ -152,6 +152,8 @@ class FinanceRepository(context: Context) {
 
     suspend fun setRuleState(rule: Rule, state: String) = categorizer.setRuleState(rule, state)
 
+    suspend fun updateRuleCategory(rule: Rule, categoryUid: String) = categorizer.updateRuleCategory(rule, categoryUid)
+
     suspend fun setRoundUp(enabled: Boolean) = categorizer.setRoundUp(enabled)
 
     suspend fun matchT212Csv(text: String): T212Csv.Result =
