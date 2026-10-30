@@ -45,7 +45,8 @@ class FinanceRepository(context: Context) {
         combine(transactions, categories, roundUpSetting) { tx, cats, setting ->
             val savings = cats.firstOrNull { it.uid == setting?.savingsCategoryUid && !it.deleted }
                 ?: cats.firstOrNull { !it.deleted && !it.isIncome && it.name == SAVINGS_CATEGORY_NAME }
-            expandForTotals(tx, savings)
+            val internal = cats.firstOrNull { !it.deleted && !it.isIncome && isInternalTransferName(it.name) }
+            expandForTotals(tx, savings, internal)
         }
 
     fun getSalaryDay(default: Int = 25): Int = prefs.getInt("salary_day", default)
@@ -63,6 +64,11 @@ class FinanceRepository(context: Context) {
     }
 
     suspend fun ensureDefaultCategories() {
+        seedDefaultCategories()
+        ensureInternalTransferCategory(categoryDao)
+    }
+
+    private suspend fun seedDefaultCategories() {
         if (categoryDao.countAll() > 0) return
         fun cat(name: String, isIncome: Boolean) =
             Category(name = name, isIncome = isIncome, colorArgb = CategoryColors.defaultForName(name))
@@ -96,7 +102,7 @@ class FinanceRepository(context: Context) {
         transactionDao.insert(
             transaction.copy(categoryUid = categoryUidFor(transaction.category, transaction.isIncome), dirty = true)
         )
-        if (roundUp && !transaction.isIncome) {
+        if (roundUp && !transaction.isIncome && !isInternalTransferName(transaction.category)) {
             val remainder = roundUpRemainderCents(transaction.amount)
             if (remainder > 0L) {
                 transactionDao.insert(
@@ -178,7 +184,7 @@ class FinanceRepository(context: Context) {
 
     suspend fun deleteCategory(category: Category) {
         val fallbackName = "Overig"
-        if (category.name == fallbackName) return
+        if (category.name == fallbackName || isInternalTransferName(category.name)) return
         val fallback = categoryDao.findActive(fallbackName, category.isIncome)
             ?: Category(
                 name = fallbackName,
@@ -226,4 +232,20 @@ class FinanceRepository(context: Context) {
     suspend fun localBudget(uid: String) = budgetDao.getByUid(uid)
     suspend fun localSetting(uid: String) = db.roundUpSettingDao().getByUid(uid)
     suspend fun localRule(uid: String) = db.ruleDao().getByUid(uid)
+}
+
+/**
+ * Zorgt dat de vaste categorie "Eigen rekening" (uitgave) bestaat. Idempotent: draait bij
+ * elke start, ook op bestaande installaties. Bestaat er al een actieve met die naam
+ * (bijv. van de Pi), dan wordt die hergebruikt. Nieuw record is dirty en gaat mee met de sync.
+ */
+suspend fun ensureInternalTransferCategory(dao: CategoryDao) {
+    if (dao.findActive(INTERNAL_TRANSFER_CATEGORY_NAME, isIncome = false) != null) return
+    dao.upsert(
+        Category(
+            name = INTERNAL_TRANSFER_CATEGORY_NAME,
+            isIncome = false,
+            colorArgb = CategoryColors.defaultForName(INTERNAL_TRANSFER_CATEGORY_NAME)
+        )
+    )
 }

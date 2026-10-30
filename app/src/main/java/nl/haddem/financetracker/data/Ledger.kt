@@ -6,6 +6,21 @@ import kotlin.math.abs
 const val SAVINGS_CATEGORY_NAME = "Sparen & Beleggen"
 
 /**
+ * Vaste uitgavencategorie voor interne overboekingen (bijv. Rabo -> T212-betaalkaart).
+ * Telt in GEEN enkel totaal mee, anders tellen de T212-uitgaven dubbel.
+ * Blijft wel zichtbaar in de transactielijst (die gebruikt [expandForTotals] niet).
+ */
+const val INTERNAL_TRANSFER_CATEGORY_NAME = "Eigen rekening"
+
+fun isInternalTransferName(name: String): Boolean =
+    name.trim().equals(INTERNAL_TRANSFER_CATEGORY_NAME, ignoreCase = true)
+
+/** Interne overboeking: op naam, of op uid als de categorie-rij bekend is. */
+fun isInternalTransfer(t: Transaction, internalCategory: Category? = null): Boolean =
+    isInternalTransferName(t.category) ||
+        (internalCategory != null && t.categoryUid.isNotEmpty() && t.categoryUid == internalCategory.uid)
+
+/**
  * Eén plek waar transacties worden omgezet naar "boekingen" voor alle totalen
  * (saldo, categorieën, begrotingsboog, taart, Sparen).
  *
@@ -13,17 +28,19 @@ const val SAVINGS_CATEGORY_NAME = "Sparen & Beleggen"
  *   afrondingstransactie: een extra uitgave in de spaarcategorie op dezelfde datum.
  * - T212-bedragen tellen altijd als uitgave.
  * - Transacties zonder categorie tellen als uitgave onder "Te categoriseren".
+ * - Transacties in [INTERNAL_TRANSFER_CATEGORY_NAME] vallen er helemaal uit (ook hun afronding).
  *
  * Virtuele afrondingsregels hebben id = -id van de bron-transactie.
  */
 fun expandForTotals(
     transactions: List<Transaction>,
-    savingsCategory: Category?
+    savingsCategory: Category?,
+    internalCategory: Category? = null
 ): List<Transaction> {
     val savingsName = savingsCategory?.name ?: SAVINGS_CATEGORY_NAME
     return buildList {
         transactions.forEach { t ->
-            if (t.deleted) return@forEach
+            if (t.deleted || isInternalTransfer(t, internalCategory)) return@forEach
             val base = when {
                 t.source == SOURCE_T212 -> t.copy(amount = abs(t.amount), isIncome = false)
                 else -> t

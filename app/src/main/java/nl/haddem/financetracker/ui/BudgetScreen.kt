@@ -16,6 +16,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import nl.haddem.financetracker.data.Budget
+import nl.haddem.financetracker.data.isInternalTransferName
 import nl.haddem.financetracker.data.Category
 import nl.haddem.financetracker.data.formatCents
 import nl.haddem.financetracker.data.parseEurosToCents
@@ -28,7 +29,8 @@ fun BudgetScreen(
     onBudgetChange: (categoryName: String, isIncome: Boolean, amountCents: Long) -> Unit,
     onBack: () -> Unit
 ) {
-    val expenseCategories = categories.filter { !it.isIncome }.sortedBy { it.name }
+    // "Eigen rekening" telt nergens mee, dus ook geen begroting.
+    val expenseCategories = categories.filter { !it.isIncome && !isInternalTransferName(it.name) }.sortedBy { it.name }
     val incomeCategories = categories.filter { it.isIncome }.sortedBy { it.name }
 
     val budgetMap = budgets.associateBy { "${it.categoryName}_${it.isIncome}" }
