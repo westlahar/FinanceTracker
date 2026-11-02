@@ -1,17 +1,24 @@
 package nl.haddem.financetracker.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import nl.haddem.financetracker.data.Category
 import nl.haddem.financetracker.data.RULE_ACTIVE
 import nl.haddem.financetracker.data.RULE_PROPOSED
@@ -21,6 +28,7 @@ import nl.haddem.financetracker.data.T212Csv
 import nl.haddem.financetracker.data.Transaction
 import nl.haddem.financetracker.data.formatCents
 import nl.haddem.financetracker.data.selectableCategories
+import nl.haddem.financetracker.ui.theme.LocalFinanceColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -28,121 +36,146 @@ import kotlin.math.abs
 
 private val nlDateTime = SimpleDateFormat("EEE d MMM HH:mm", Locale.forLanguageTag("nl-NL"))
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ToCategorizeScreen(
     transactions: List<Transaction>,
     categories: List<Category>,
     rules: List<Rule>,
+    syncState: SyncUiState,
+    onSyncChipClick: () -> Unit,
     onCategorize: (uids: List<String>, categoryUid: String, remember: Boolean) -> Unit,
     onConfirmAllSuggestions: () -> Unit,
     onRuleState: (Rule, String) -> Unit,
     onRuleCategory: (Rule, String) -> Unit,
     onBack: () -> Unit
 ) {
+    val fc = LocalFinanceColors.current
     val active = categories.filter { !it.deleted }
     val byUid = active.associateBy { it.uid }
+    val colors = remember(categories) { categoryColorMap(categories) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var rememberRule by remember { mutableStateOf(false) }
     var pickFor by remember { mutableStateOf<List<String>?>(null) }
     val proposed = rules.filter { it.state == RULE_PROPOSED }
     val activeRules = rules.filter { it.state == RULE_ACTIVE }
     var editRule by remember { mutableStateOf<Rule?>(null) }
+    // Geselecteerde uids die niet meer in de lijst staan (al gecategoriseerd) vallen weg.
+    val present = transactions.map { it.uid }.toSet()
+    LaunchedEffect(present) { selected = selected intersect present }
 
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text("Te categoriseren") },
-            navigationIcon = {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Terug") }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            ScreenTitle("Te categoriseren", onBack = onBack) {
+                if (transactions.isNotEmpty()) CountBadge(transactions.size)
             }
-        )
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            Text(
-                "${transactions.size} transactie(s) · ${formatCents(transactions.sumOf { abs(it.amount) })}",
-                style = MaterialTheme.typography.titleSmall
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = rememberRule, onCheckedChange = { rememberRule = it })
-                Text("Onthoud dit (maak een regel per winkel)")
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = onConfirmAllSuggestions,
-                    enabled = transactions.any { it.suggestedCategoryUid in byUid }
-                ) { Text("Alles met suggestie bevestigen") }
-                Button(onClick = { pickFor = selected.toList() }, enabled = selected.isNotEmpty()) {
-                    Text("Categorie (${selected.size})")
+            SyncStatusChip(syncState, onSyncChipClick, Modifier.padding(start = 20.dp, top = 2.dp))
+
+            LazyColumn(
+                Modifier.weight(1f).padding(horizontal = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(top = 10.dp, bottom = if (selected.isNotEmpty()) 120.dp else 24.dp)
+            ) {
+                item {
+                    BCard(contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { rememberRule = !rememberRule },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(checked = rememberRule, onCheckedChange = { rememberRule = it })
+                            Text("Onthoud dit (maak een regel per winkel)", Modifier.weight(1f))
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 6.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "${transactions.size} transactie(s) · ${formatCents(transactions.sumOf { abs(it.amount) })}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedButton(
+                                onClick = onConfirmAllSuggestions,
+                                enabled = transactions.any { it.suggestedCategoryUid in byUid }
+                            ) { Text("Alle suggesties ✓") }
+                        }
+                    }
+                }
+                if (transactions.isNotEmpty()) {
+                    item {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (selected.isEmpty()) "← categorie kiezen · → suggestie bevestigen · tik om te selecteren"
+                                else "${selected.size} van ${transactions.size} geselecteerd",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = fc.faint,
+                                modifier = Modifier.weight(1f)
+                            )
+                            LinkText(if (selected.size == transactions.size) "Niets selecteren" else "Alles selecteren") {
+                                selected = if (selected.size == transactions.size) emptySet() else present
+                            }
+                        }
+                    }
+                } else {
+                    item {
+                        EmptyState("Alles is gecategoriseerd", "Nieuwe transacties van de Pi zonder categorie verschijnen hier.")
+                    }
+                }
+                items(transactions, key = { it.uid }) { t ->
+                    val suggestion = t.suggestedCategoryUid?.let { byUid[it] }
+                    SwipeInboxRow(
+                        t = t,
+                        colors = colors,
+                        suggestion = suggestion,
+                        isSelected = t.uid in selected,
+                        onToggle = { selected = if (t.uid in selected) selected - t.uid else selected + t.uid },
+                        onConfirm = { suggestion?.let { onCategorize(listOf(t.uid), it.uid, rememberRule) } },
+                        onPick = { pickFor = listOf(t.uid) }
+                    )
+                }
+                if (proposed.isNotEmpty()) {
+                    item { SectionLabel("Voorgestelde regels", Modifier.padding(start = 0.dp)) }
+                    items(proposed, key = { "rule-" + it.uid }) { r ->
+                        BCard(contentPadding = PaddingValues(0.dp)) {
+                            ListItem(
+                                headlineContent = { Text("${r.merchant ?: "Elke winkel"} → ${byUid[r.categoryUid]?.name ?: "?"}") },
+                                supportingContent = { Text(describeRule(r)) },
+                                trailingContent = {
+                                    Row {
+                                        TextButton(onClick = { onRuleState(r, RULE_ACTIVE) }) { Text("Goedkeuren") }
+                                        TextButton(onClick = { onRuleState(r, RULE_REJECTED) }) { Text("Afwijzen") }
+                                    }
+                                },
+                                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
+                            )
+                        }
+                    }
+                }
+                if (activeRules.isNotEmpty()) {
+                    item { SectionLabel("Actieve regels · tik om te wijzigen", Modifier.padding(start = 0.dp)) }
+                    items(activeRules, key = { "active-" + it.uid }) { r ->
+                        BCard(contentPadding = PaddingValues(0.dp)) {
+                            ListItem(
+                                headlineContent = { Text("${r.merchant ?: "Elke winkel"} → ${byUid[r.categoryUid]?.name ?: "?"}") },
+                                supportingContent = { Text(describeRule(r)) },
+                                leadingContent = { byUid[r.categoryUid]?.let { ColorDot(androidx.compose.ui.graphics.Color(it.colorArgb), 10) } },
+                                modifier = Modifier.clickable { editRule = r },
+                                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
+                            )
+                        }
+                    }
                 }
             }
         }
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-            items(transactions, key = { it.uid }) { t ->
-                val suggestion = t.suggestedCategoryUid?.let { byUid[it] }
-                Row(
-                    Modifier.fillMaxWidth().clickable {
-                        selected = if (t.uid in selected) selected - t.uid else selected + t.uid
-                    }.padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(checked = t.uid in selected, onCheckedChange = {
-                        selected = if (it) selected + t.uid else selected - t.uid
-                    })
-                    Column(Modifier.weight(1f)) {
-                        Text(t.merchant ?: t.note.ifBlank { "Onbekende winkel" }, fontWeight = FontWeight.Medium)
-                        Text(
-                            "${nlDateTime.format(Date(t.date))} · ${formatCents(abs(t.amount))}",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    if (suggestion != null) {
-                        // Eén tik bevestigt de suggestie.
-                        AssistChip(
-                            onClick = { onCategorize(listOf(t.uid), suggestion.uid, rememberRule); selected = selected - t.uid },
-                            label = { Text("✓ ${suggestion.name}") }
-                        )
-                    } else {
-                        TextButton(onClick = { pickFor = listOf(t.uid) }) { Text("Kies") }
-                    }
-                }
-                HorizontalDivider()
-            }
-            if (proposed.isNotEmpty()) {
-                item {
-                    Text(
-                        "Voorgestelde regels",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp)
-                    )
-                }
-                items(proposed, key = { "rule-" + it.uid }) { r ->
-                    ListItem(
-                        headlineContent = { Text("${r.merchant ?: "Elke winkel"} → ${byUid[r.categoryUid]?.name ?: "?"}") },
-                        supportingContent = { Text(describeRule(r)) },
-                        trailingContent = {
-                            Row {
-                                TextButton(onClick = { onRuleState(r, RULE_ACTIVE) }) { Text("Goedkeuren") }
-                                TextButton(onClick = { onRuleState(r, RULE_REJECTED) }) { Text("Afwijzen") }
-                            }
-                        }
-                    )
-                }
-            }
-            if (activeRules.isNotEmpty()) {
-                item {
-                    Text(
-                        "Actieve regels",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp)
-                    )
-                }
-                items(activeRules, key = { "active-" + it.uid }) { r ->
-                    ListItem(
-                        headlineContent = { Text("${r.merchant ?: "Elke winkel"} → ${byUid[r.categoryUid]?.name ?: "?"}") },
-                        supportingContent = { Text(describeRule(r)) },
-                        modifier = Modifier.clickable { editRule = r }
-                    )
-                }
-            }
+
+        if (selected.isNotEmpty()) {
+            SelectionBar(
+                count = selected.size,
+                totalCents = transactions.filter { it.uid in selected }.sumOf { if (it.isIncome) abs(it.amount) else -abs(it.amount) },
+                onClear = { selected = emptySet() },
+                onPick = { pickFor = selected.toList() },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
+            )
         }
     }
 
@@ -173,27 +206,109 @@ fun ToCategorizeScreen(
     pickFor?.let { uids ->
         // Alleen categorieën met dezelfde richting (inkomen/uitgave) als de gekozen transacties.
         val directions = transactions.filter { it.uid in uids }.map { it.isIncome }.toSet()
-        AlertDialog(
-            onDismissRequest = { pickFor = null },
-            title = { Text("Kies categorie") },
-            text = {
-                if (directions.size > 1) {
-                    Text("Je hebt inkomsten en uitgaven tegelijk gekozen. Kies alleen inkomsten of alleen uitgaven.")
-                } else LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                    items(selectableCategories(active, directions.singleOrNull() ?: false), key = { it.uid }) { c ->
-                        Text(
-                            c.name,
-                            Modifier.fillMaxWidth().clickable {
-                                onCategorize(uids, c.uid, rememberRule)
-                                selected = selected - uids.toSet()
-                                pickFor = null
-                            }.padding(12.dp)
-                        )
-                    }
+        CategoryPickerDialog(
+            categories = active,
+            directions = directions,
+            title = if (uids.size > 1) "Categorie voor ${uids.size} transacties" else "Kies categorie",
+            header = {
+                Row(Modifier.fillMaxWidth().clickable { rememberRule = !rememberRule }, verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = rememberRule, onCheckedChange = { rememberRule = it })
+                    Text("Onthoud dit", style = MaterialTheme.typography.bodyMedium)
                 }
             },
-            confirmButton = { TextButton(onClick = { pickFor = null }) { Text("Annuleren") } }
+            onPick = { c ->
+                onCategorize(uids, c.uid, rememberRule)
+                selected = selected - uids.toSet()
+                pickFor = null
+            },
+            onDismiss = { pickFor = null }
         )
+    }
+}
+
+/** Inbox-regel: naar links vegen = categorie kiezen, naar rechts = suggestie bevestigen. */
+@Composable
+private fun SwipeInboxRow(
+    t: Transaction,
+    colors: Map<String, Int>,
+    suggestion: Category?,
+    isSelected: Boolean,
+    onToggle: () -> Unit,
+    onConfirm: () -> Unit,
+    onPick: () -> Unit
+) {
+    val fc = LocalFinanceColors.current
+    val state = rememberSwipeToDismissBoxState()
+    val scope = rememberCoroutineScope()
+    val shape = RoundedCornerShape(16.dp)
+    SwipeToDismissBox(
+        state = state,
+        modifier = Modifier.clip(shape),
+        enableDismissFromStartToEnd = suggestion != null,
+        onDismiss = { direction ->
+            when (direction) {
+                SwipeToDismissBoxValue.EndToStart -> onPick()
+                SwipeToDismissBoxValue.StartToEnd -> onConfirm()
+                SwipeToDismissBoxValue.Settled -> Unit
+            }
+            scope.launch { state.reset() }
+        },
+        backgroundContent = {
+            val toStart = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+            Row(
+                Modifier.fillMaxSize().background(if (toStart) fc.income else MaterialTheme.colorScheme.primary)
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (toStart) Arrangement.Start else Arrangement.End
+            ) {
+                val onColor = MaterialTheme.colorScheme.onPrimary
+                Icon(if (toStart) Icons.Default.Check else Icons.Default.Sell, contentDescription = null, tint = onColor)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (toStart) suggestion?.name ?: "" else "Categorie",
+                    color = onColor, fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    ) {
+        Surface(
+            shape = shape,
+            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+        ) {
+            BTransactionRow(
+                t, colors,
+                subtitle = "${nlDateTime.format(Date(t.date))} · ${sourceLabel(t.source)}",
+                onClick = onToggle,
+                leading = { Checkbox(checked = isSelected, onCheckedChange = { onToggle() }, Modifier.size(38.dp)) },
+                below = { SuggestionChips(suggestion, onConfirm = onConfirm, onOther = onPick) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SelectionBar(count: Int, totalCents: Long, onClear: () -> Unit, onPick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shadowElevation = 6.dp
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Categorie voor $count geselecteerd", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Totaal ${if (totalCents >= 0) "+" else "−"} ${formatCents(abs(totalCents))}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(onClick = onClear) { Icon(Icons.Default.Close, contentDescription = "Selectie wissen") }
+            Button(onClick = onPick) {
+                Icon(Icons.Default.Sell, contentDescription = null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Kiezen")
+            }
+        }
     }
 }
 
