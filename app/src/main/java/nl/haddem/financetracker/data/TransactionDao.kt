@@ -17,6 +17,18 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE dirty = 1")
     suspend fun getDirty(): List<Transaction>
 
+    /** Aantal lokale wijzigingen (alle gesynchroniseerde tabellen) dat nog naar de Pi moet. Alleen lezen. */
+    @Query(
+        """
+        SELECT (SELECT COUNT(*) FROM transactions WHERE dirty = 1)
+             + (SELECT COUNT(*) FROM categories WHERE dirty = 1)
+             + (SELECT COUNT(*) FROM budgets WHERE dirty = 1)
+             + (SELECT COUNT(*) FROM rules WHERE dirty = 1)
+             + (SELECT COUNT(*) FROM round_up_setting WHERE dirty = 1)
+        """
+    )
+    fun observePendingCount(): Flow<Int>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(transaction: Transaction)
 

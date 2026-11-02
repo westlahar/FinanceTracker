@@ -35,6 +35,7 @@ class FinanceRepository(context: Context) {
     val roundUpSetting: Flow<RoundUpSetting?> = db.roundUpSettingDao().observe()
     val rules: Flow<List<Rule>> = db.ruleDao().getAll()
     val toCategorize: Flow<List<Transaction>> = transactionDao.getToCategorize()
+    val pendingSyncCount: Flow<Int> = transactionDao.observePendingCount()
     private val categorizer = Categorizer(db)
 
     /**

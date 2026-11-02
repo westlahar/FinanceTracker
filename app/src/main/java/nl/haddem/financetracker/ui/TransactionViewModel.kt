@@ -63,6 +63,10 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
     val toCategorize: StateFlow<List<Transaction>> = repository.toCategorize
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** Lokale wijzigingen die nog naar de Pi moeten (ook door de Pi afgewezen records). */
+    val pendingSyncCount: StateFlow<Int> = repository.pendingSyncCount
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
     val rules: StateFlow<List<Rule>> = repository.rules
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
