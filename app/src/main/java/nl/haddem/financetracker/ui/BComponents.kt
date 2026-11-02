@@ -8,18 +8,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import nl.haddem.financetracker.data.Category
 import nl.haddem.financetracker.data.CategoryColors
 import nl.haddem.financetracker.data.TO_CATEGORIZE_LABEL
@@ -28,7 +34,6 @@ import nl.haddem.financetracker.data.formatCents
 import nl.haddem.financetracker.data.roundUpLabel
 import nl.haddem.financetracker.data.selectableCategories
 import nl.haddem.financetracker.ui.theme.LocalFinanceColors
-import kotlin.math.abs
 
 /*
  * Bouwstenen van richting B: kaarten, kopjes, sync-chip, avatars, categoriekeuze en transactieregels.
@@ -285,7 +290,7 @@ fun BTransactionRow(
 @Composable
 fun BDivider() = HorizontalDivider(color = LocalFinanceColors.current.cardBorder)
 
-/** Statistiektegel: groot getal met klein label eronder. */
+/** Statistiektegel: groot getal (krimpt als het niet past, nooit afgebroken) met klein label eronder. */
 @Composable
 fun StatTile(value: String, label: String, modifier: Modifier = Modifier, valueColor: Color = Color.Unspecified) {
     Column(
@@ -294,7 +299,28 @@ fun StatTile(value: String, label: String, modifier: Modifier = Modifier, valueC
             .background(MaterialTheme.colorScheme.background)
             .padding(horizontal = 10.dp, vertical = 10.dp)
     ) {
-        Text(value, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, color = valueColor, maxLines = 1)
+        val style = MaterialTheme.typography.titleMedium
+        BasicText(
+            value,
+            Modifier.fillMaxWidth(),
+            style = style.copy(fontWeight = FontWeight.Bold, color = valueColor.takeOrElse { LocalContentColor.current }),
+            maxLines = 1,
+            softWrap = false,
+            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp)
+        )
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+    }
+}
+
+/**
+ * Rij statistiektegels. Bij grote systeemletters (≥ 1,5×) komen ze onder elkaar,
+ * zodat bedragen leesbaar blijven. [tiles] krijgt de modifier per tegel.
+ */
+@Composable
+fun StatTileRow(modifier: Modifier = Modifier, tiles: @Composable (Modifier) -> Unit) {
+    if (LocalDensity.current.fontScale >= 1.5f) {
+        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) { tiles(Modifier.fillMaxWidth()) }
+    } else {
+        Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { tiles(Modifier.weight(1f)) }
     }
 }

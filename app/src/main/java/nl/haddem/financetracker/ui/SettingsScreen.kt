@@ -71,12 +71,12 @@ fun SettingsScreen(
                 TextButton(onClick = onOpenSync) { Text("Instellen") }
             }
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatTile(pendingCount.toString(), "wachtend", Modifier.weight(1f))
+            StatTileRow { tile ->
+                StatTile(pendingCount.toString(), "wachtend", tile)
                 StatTile(
                     conflictCount.toString(),
                     if (conflictCount == 1) "conflict" else "conflicten",
-                    Modifier.weight(1f).clickable(enabled = conflictCount > 0, onClick = onOpenConflicts),
+                    tile.clickable(enabled = conflictCount > 0, onClick = onOpenConflicts),
                     if (conflictCount > 0) fc.warning else Color.Unspecified
                 )
             }

@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -233,15 +234,14 @@ fun CategoryDetailScreen(
         PeriodNavigator(period, periodOffset, salaryDay, onPeriodOffsetChange)
 
         BCard(Modifier.padding(horizontal = 14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BudgetRing(if (budget > 0) spent.toFloat() / budget else null, ringColor)
-                Spacer(Modifier.width(16.dp))
-                Column {
+            val ring = @Composable { BudgetRing(if (budget > 0) spent.toFloat() / budget else null, ringColor) }
+            val info = @Composable { m: Modifier ->
+                Column(m) {
                     Text(
                         (if (isIncome) "Ontvangen in " else "Uitgegeven in ") + period.monthName(),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    BigAmount(spent)
+                    BigAmount(spent, Modifier.fillMaxWidth())
                     if (budget > 0) {
                         val rest = budget - spent
                         Text(
@@ -261,15 +261,27 @@ fun CategoryDetailScreen(
                     }
                 }
             }
+            // Grote systeemletters: ring boven de tekst, anders is er naast de ring te weinig ruimte.
+            if (LocalDensity.current.fontScale >= 1.5f) {
+                ring()
+                Spacer(Modifier.height(10.dp))
+                info(Modifier.fillMaxWidth())
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ring()
+                    Spacer(Modifier.width(16.dp))
+                    info(Modifier.weight(1f))
+                }
+            }
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatTile(formatCents(spent / elapsedDays.coerceAtLeast(1)), "gem. per dag", Modifier.weight(1f))
-                StatTile(formatCents(avg6), "gem. 6 periodes", Modifier.weight(1f))
+            StatTileRow { tile ->
+                StatTile(formatCents(spent / elapsedDays.coerceAtLeast(1)), "gem. per dag", tile)
+                StatTile(formatCents(avg6), "gem. 6 periodes", tile)
                 val prevOver = !isIncome && budget > 0 && previousTotal > budget
                 StatTile(
                     formatCents(previousTotal),
                     "${history.lastOrNull()?.period?.monthLabel() ?: "vorige"}${if (prevOver) " (over budget)" else ""}",
-                    Modifier.weight(1f),
+                    tile,
                     if (prevOver) fc.warning else Color.Unspecified
                 )
             }

@@ -170,3 +170,13 @@ class InsightsFormatTest {
         assertEquals("30 okt", relativeTime(now - 3 * 86_400_000L, now, zone))
     }
 }
+
+class AxisWidthTest {
+    @Test fun axisReservesSpaceForWidestLabel() {
+        // Neplettertype: 10 px per teken. "10k" (3 tekens) moet helemaal passen, plus marge.
+        val width = axisWidthPx(1_000_000L, { it.length * 10 }, gapPx = 6f)
+        assertEquals(compactEuros(1_000_000L).length * 10 + 6f, width, 0.01f)
+        assertTrue(width >= 36f)
+        assertTrue(axisWidthPx(100_000_000L, { it.length * 10 }, 6f) >= width)
+    }
+}

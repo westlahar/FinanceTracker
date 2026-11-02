@@ -1,5 +1,9 @@
 package nl.haddem.financetracker.ui
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,7 +42,17 @@ import nl.haddem.financetracker.ui.theme.LocalFinanceColors
  * Grafieken van richting B, getekend met Compose Canvas (geen grafiekbibliotheek).
  */
 
-private val AxisWidth = 30.dp
+/** Ruimte (px) voor de y-as: breedste label (0, ½, max) plus een kleine marge, zodat "10k" nooit wordt afgeknipt. */
+internal fun axisWidthPx(axisMax: Long, measure: (String) -> Int, gapPx: Float): Float =
+    listOf(0L, axisMax / 2, axisMax).maxOf { measure(compactEuros(it)) } + gapPx
+
+@Composable
+private fun rememberAxisWidth(axisMax: Long, measurer: androidx.compose.ui.text.TextMeasurer, style: TextStyle): Float {
+    val density = LocalDensity.current
+    return remember(axisMax, style, density) {
+        axisWidthPx(axisMax, { measurer.measure(it, style).size.width }, with(density) { 6.dp.toPx() })
+    }
+}
 
 /** Lijnen op 0, ½ en max met korte labels links. */
 private fun DrawScope.drawGrid(
@@ -78,21 +93,22 @@ fun PeriodBarChart(
     val labelStyle = TextStyle(fontSize = 10.sp, color = fc.faint)
     val budgetStyle = TextStyle(fontSize = 10.sp, color = fc.warning)
     val axisMax = niceAxisMax(maxOf(totals.maxOfOrNull { it.cents } ?: 0L, budgetCents ?: 0L))
+    val axisWidth = rememberAxisWidth(axisMax, measurer, labelStyle)
     Column(modifier.fillMaxWidth()) {
         Canvas(
             Modifier
                 .fillMaxWidth()
                 .height(130.dp)
-                .pointerInput(totals) {
+                .pointerInput(totals, axisWidth) {
                     detectTapGestures { pos ->
-                        val left = AxisWidth.toPx()
+                        val left = axisWidth
                         val slot = (size.width - left) / totals.size
                         val i = ((pos.x - left) / slot).toInt()
                         totals.getOrNull(i)?.let { onSelect(it.offset) }
                     }
                 }
         ) {
-            val left = AxisWidth.toPx()
+            val left = axisWidth
             val h = size.height
             drawGrid(axisMax, left, h, fc.cardBorder, measurer, labelStyle)
             val slot = (size.width - left) / totals.size
@@ -136,17 +152,21 @@ fun PeriodBarChart(
                 drawText(layout, topLeft = Offset(size.width - layout.size.width, (y - layout.size.height - 2.dp.toPx()).coerceAtLeast(0f)))
             }
         }
-        Row(Modifier.fillMaxWidth().padding(start = AxisWidth, top = 4.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = with(LocalDensity.current) { axisWidth.toDp() }, top = 4.dp)) {
             totals.forEach { t ->
                 val selected = t.offset == selectedOffset
-                Text(
+                // Maandlabels krimpen als de kolom te smal is (12 staven of grote letters).
+                val style = MaterialTheme.typography.labelMedium
+                BasicText(
                     t.period.monthLabel(),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f).wrapContentWidth(Alignment.CenterHorizontally)
-                        .clickable { onSelect(t.offset) }
+                    style = style.copy(
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    ),
+                    maxLines = 1, softWrap = false,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),
+                    modifier = Modifier.weight(1f).padding(horizontal = 1.dp).clickable { onSelect(t.offset) }
                 )
             }
         }
@@ -162,47 +182,55 @@ fun CumulativeChart(
     current: List<Long>,
     previous: List<Long>,
     currentUntil: Int?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    xLabels: @Composable RowScope.() -> Unit = {}
 ) {
     val fc = LocalFinanceColors.current
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(fontSize = 10.sp, color = fc.faint)
     val shownCurrent = if (currentUntil != null) current.take(currentUntil + 1) else current
     val axisMax = niceAxisMax(maxOf(shownCurrent.maxOrNull() ?: 0L, previous.maxOrNull() ?: 0L))
+    val axisWidth = rememberAxisWidth(axisMax, measurer, labelStyle)
     val days = maxOf(current.size, previous.size, 2)
-    Canvas(modifier.fillMaxWidth().height(110.dp)) {
-        val left = AxisWidth.toPx()
-        val h = size.height
-        drawGrid(axisMax, left, h, fc.cardBorder, measurer, labelStyle)
-        val dx = (size.width - left) / (days - 1)
-        fun point(i: Int, v: Long) = Offset(left + dx * i, h - h * v / axisMax.toFloat())
+    Column(modifier.fillMaxWidth()) {
+        Canvas(Modifier.fillMaxWidth().height(110.dp)) {
+            val left = axisWidth
+            val h = size.height
+            drawGrid(axisMax, left, h, fc.cardBorder, measurer, labelStyle)
+            val dx = (size.width - left) / (days - 1)
+            fun point(i: Int, v: Long) = Offset(left + dx * i, h - h * v / axisMax.toFloat())
 
-        if (previous.isNotEmpty()) {
-            val path = Path().apply {
-                previous.forEachIndexed { i, v -> point(i, v).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
-            }
-            drawPath(
-                path, fc.faint, style = Stroke(
-                    width = 2.dp.toPx(), cap = StrokeCap.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))
+            if (previous.isNotEmpty()) {
+                val path = Path().apply {
+                    previous.forEachIndexed { i, v -> point(i, v).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
+                }
+                drawPath(
+                    path, fc.faint, style = Stroke(
+                        width = 2.dp.toPx(), cap = StrokeCap.Round,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))
+                    )
                 )
-            )
-        }
-        if (shownCurrent.isNotEmpty()) {
-            val line = Path().apply {
-                shownCurrent.forEachIndexed { i, v -> point(i, v).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
             }
-            val last = point(shownCurrent.lastIndex, shownCurrent.last())
-            val fill = Path().apply {
-                addPath(line)
-                lineTo(last.x, h)
-                lineTo(left, h)
-                close()
+            if (shownCurrent.isNotEmpty()) {
+                val line = Path().apply {
+                    shownCurrent.forEachIndexed { i, v -> point(i, v).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
+                }
+                val last = point(shownCurrent.lastIndex, shownCurrent.last())
+                val fill = Path().apply {
+                    addPath(line)
+                    lineTo(last.x, h)
+                    lineTo(left, h)
+                    close()
+                }
+                drawPath(fill, Brush.verticalGradient(listOf(fc.income.copy(alpha = 0.35f), Color.Transparent)))
+                drawPath(line, fc.income, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
+                drawCircle(fc.income, radius = 4.dp.toPx(), center = last)
             }
-            drawPath(fill, Brush.verticalGradient(listOf(fc.income.copy(alpha = 0.35f), Color.Transparent)))
-            drawPath(line, fc.income, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
-            drawCircle(fc.income, radius = 4.dp.toPx(), center = last)
         }
+        Row(
+            Modifier.fillMaxWidth().padding(start = with(LocalDensity.current) { axisWidth.toDp() }, top = 4.dp),
+            content = xLabels
+        )
     }
 }
 
@@ -288,14 +316,21 @@ fun BudgetRing(fraction: Float?, color: Color, modifier: Modifier = Modifier) {
                 )
             }
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
+        // Tekst krimpt mee zodat hij binnen de ring blijft, ook bij grote systeemletters.
+        Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            val big = MaterialTheme.typography.titleLarge
+            val small = MaterialTheme.typography.labelSmall
+            BasicText(
                 if (fraction != null) "${(fraction * 100).toInt()}%" else "—",
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold
+                style = big.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface),
+                maxLines = 1, softWrap = false,
+                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = big.fontSize, stepSize = 1.sp)
             )
-            Text(
+            BasicText(
                 if (fraction != null) "van budget" else "geen budget",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = small.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                maxLines = 1, softWrap = false,
+                autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = small.fontSize, stepSize = 0.5.sp)
             )
         }
     }

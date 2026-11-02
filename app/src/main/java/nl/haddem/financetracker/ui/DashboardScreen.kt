@@ -2,11 +2,18 @@ package nl.haddem.financetracker.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.em
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -43,24 +50,31 @@ import kotlin.math.abs
 private val dayMonth = DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("nl-NL"))
 internal fun shortDate(d: LocalDate): String = dayMonth.format(d).replace(".", "")
 
-/** "€ 1.284,37" met kleinere centen. */
+/**
+ * "€ 1.284,37" met kleinere centen. Altijd op één regel: bij grote bedragen of grote
+ * systeemletters krimpt de tekst tot hij past.
+ */
 @Composable
-fun BigAmount(cents: Long, color: Color = Color.Unspecified) {
+fun BigAmount(cents: Long, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
     val text = formatCents(cents)
     val comma = text.lastIndexOf(',')
-    Text(
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    BasicText(
         buildAnnotatedString {
             if (comma < 0) append(text) else {
                 append(text.substring(0, comma))
-                withStyle(SpanStyle(fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                    append(text.substring(comma))
-                }
+                withStyle(SpanStyle(fontSize = 0.6.em, color = muted)) { append(text.substring(comma)) }
             }
         },
-        fontSize = 34.sp,
-        fontWeight = FontWeight.Bold,
-        color = color,
-        letterSpacing = (-0.8).sp
+        modifier = modifier,
+        style = TextStyle(
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.02).em,
+            color = color.takeOrElse { LocalContentColor.current }
+        ),
+        maxLines = 1,
+        softWrap = false,
+        autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 34.sp, stepSize = 1.sp)
     )
 }
 
@@ -95,11 +109,18 @@ fun PeriodNavigator(period: Period, periodOffset: Int, salaryDay: Int, onPeriodO
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CardHeader(title: String, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
-    Row(modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
-        Spacer(Modifier.weight(1f))
+    // FlowRow: past de titel niet naast de knoppen (grote letters), dan komen de knoppen eronder
+    // in plaats van dat de titel woord voor woord wordt afgebroken.
+    FlowRow(
+        modifier.fillMaxWidth().padding(bottom = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 8.dp))
         trailing()
     }
 }
@@ -153,16 +174,13 @@ fun DashboardScreen(
     val byCategory = remember(transactions, period) { categoryTotals(transactions, period) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "Uitgegeven in ${period.monthName()}",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                BigAmount(spent)
-            }
-            SyncStatusChip(syncState, onSyncChipClick, Modifier.padding(top = 4.dp))
-        }
+        SyncStatusChip(syncState, onSyncChipClick, Modifier.padding(start = 20.dp, end = 16.dp, top = 12.dp))
+        Text(
+            "Uitgegeven in ${period.monthName()}",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 8.dp)
+        )
+        BigAmount(spent, Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp))
         if (spent > 0 || cumulativeAt(prevSeries, compareIndex) > 0) {
             val more = delta > 0
             Text(
@@ -175,10 +193,10 @@ fun DashboardScreen(
         }
         PeriodNavigator(period, periodOffset, salaryDay, onPeriodOffsetChange)
 
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatTile(formatCents(income), "Inkomsten", Modifier.weight(1f), fc.income)
-            StatTile(formatCents(income - spent), "Saldo", Modifier.weight(1f), if (income - spent >= 0) fc.income else fc.expense)
-            StatTile(formatCents(saved), "Gespaard", Modifier.weight(1f))
+        StatTileRow(Modifier.padding(horizontal = 14.dp)) { tile ->
+            StatTile(formatCents(income), "Inkomsten", tile, fc.income)
+            StatTile(formatCents(income - spent), "Saldo", tile, if (income - spent >= 0) fc.income else fc.expense)
+            StatTile(formatCents(saved), "Gespaard", tile)
         }
 
         BCard(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
@@ -198,8 +216,7 @@ fun DashboardScreen(
                     LegendItem(fc.faint, previous.monthName(), dashed = true)
                 }
             }
-            CumulativeChart(current, prevSeries, todayIndex)
-            Row(Modifier.fillMaxWidth().padding(start = 30.dp, top = 4.dp)) {
+            CumulativeChart(current, prevSeries, todayIndex) {
                 Text(shortDate(period.startDate), style = MaterialTheme.typography.labelSmall, color = fc.faint)
                 Spacer(Modifier.weight(1f))
                 if (todayIndex != null) Text("vandaag", style = MaterialTheme.typography.labelSmall, color = fc.income)
