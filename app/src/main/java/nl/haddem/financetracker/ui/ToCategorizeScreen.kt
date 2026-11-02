@@ -338,7 +338,7 @@ fun CsvImportScreen(
             item {
                 Text(
                     "Kies een transactie-export uit Trading 212. Het bestand wordt alleen op deze telefoon gelezen. " +
-                        "Winkelnamen worden gekoppeld op bedrag en tijd (±5 minuten). Twijfelgevallen laten we aan jou.",
+                        "Winkelnamen worden gekoppeld op bedrag: de T212-uitgave moet binnen 3 dagen na de aankoop staan. Twijfelgevallen laten we aan jou.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Button(onClick = onPickFile, modifier = Modifier.padding(vertical = 8.dp)) { Text("CSV kiezen") }
@@ -358,7 +358,7 @@ fun CsvImportScreen(
                 item { Text("Twijfel: ${result.ambiguous.size}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp)) }
                 items(result.ambiguous) { a -> CsvLineRow(a.line, "${a.candidates.size} mogelijke transacties; niet automatisch gekoppeld") }
                 item { Text("Geen match: ${result.unmatched.size}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp)) }
-                items(result.unmatched) { l -> CsvLineRow(l, "Geen T212-transactie met dit bedrag rond deze tijd") }
+                items(result.unmatched) { l -> CsvLineRow(l, "Geen T212-uitgave met dit bedrag binnen 3 dagen na de aankoop") }
             }
         }
     }

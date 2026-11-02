@@ -62,28 +62,100 @@ object T212Csv {
         }
     }.getOrNull()
 
+    /** De Pi geeft T212-transacties de tijd van verwerking (vaak 's nachts, uren tot dagen na de aankoop). */
+    const val WINDOW_AFTER_MS: Long = 3 * 24 * 60 * 60_000L
+    /** Kleine marge voor klokverschil: een transactie mag iets vóór de aankooptijd liggen. */
+    const val WINDOW_BEFORE_MS: Long = 10 * 60_000L
+    /** Twee kandidaten waarvan de afstand minder dan dit verschilt, zijn even aannemelijk. */
+    const val TIE_MS: Long = 30 * 60_000L
+
     /**
-     * Koppelt regels aan T212-transacties op bedrag + tijd (binnen [toleranceMs]).
-     * Alleen een unieke één-op-één koppeling telt; al het andere gaat naar de gebruiker.
+     * Koppelt CSV-regels (aankoopmoment, UTC) aan T212-uitgaven van de Pi (verwerkingsmoment).
+     * Voorwaarden: exact hetzelfde bedrag, een uitgave, en een transactietijd van
+     * [WINDOW_BEFORE_MS] vóór tot [WINDOW_AFTER_MS] ná de aankoop. Tijden zijn epoch-milliseconden,
+     * dus tijdzones spelen geen rol zolang de CSV-tijd als UTC is gelezen ([parseUtc]).
+     *
+     * Per bedrag vormen regels en kandidaten groepjes (wie overlapt met wie):
+     * - één regel: de dichtstbijzijnde latere transactie, tenzij een tweede bijna even dichtbij ligt;
+     * - meerdere regels met dezelfde winkelnaam: op volgorde van tijd koppelen (welke welke is maakt
+     *   voor de naam niet uit);
+     * - meerdere regels met verschillende winkels: niet gokken, alles naar de gebruiker.
+     * Een transactie wordt nooit aan twee regels gekoppeld.
      */
-    fun match(lines: List<Line>, transactions: List<Transaction>, toleranceMs: Long = 5 * 60_000L): Result {
-        val t212 = transactions.filter { it.source == SOURCE_T212 && !it.deleted }
-        val candidatesPerLine = lines.associateWith { line ->
-            t212.filter { abs(it.amount) == line.amountCents && abs(it.date - line.timeMs) <= toleranceMs }
-        }
-        // Hoe vaak wordt een transactie door een regel genoemd?
-        val claims = candidatesPerLine.values.flatten().groupingBy { it.uid }.eachCount()
-        val matched = mutableListOf<Match>()
-        val ambiguous = mutableListOf<Ambiguous>()
-        val unmatched = mutableListOf<Line>()
-        candidatesPerLine.forEach { (line, candidates) ->
-            when {
-                candidates.isEmpty() -> unmatched += line
-                candidates.size == 1 && claims[candidates[0].uid] == 1 -> matched += Match(line, candidates[0])
-                else -> ambiguous += Ambiguous(line, candidates)
+    fun match(lines: List<Line>, transactions: List<Transaction>): Result {
+        val t212 = transactions.filter { it.source == SOURCE_T212 && !it.deleted && !it.isIncome }
+        fun inWindow(line: Line, t: Transaction) =
+            abs(t.amount) == line.amountCents &&
+                t.date >= line.timeMs - WINDOW_BEFORE_MS && t.date <= line.timeMs + WINDOW_AFTER_MS
+        // Op index, zodat twee identieke CSV-regels (zelfde seconde, bedrag en winkel) los blijven.
+        val cands: List<List<Transaction>> = lines.map { line -> t212.filter { inWindow(line, it) } }
+
+        val matched = mutableListOf<Pair<Int, Match>>()
+        val ambiguous = mutableListOf<Pair<Int, Ambiguous>>()
+        val unmatched = mutableListOf<Int>()
+        val seen = BooleanArray(lines.size)
+
+        for (i in lines.indices) {
+            if (seen[i]) continue
+            if (cands[i].isEmpty()) { seen[i] = true; unmatched += i; continue }
+            // Groepje: alle regels en transacties die via gedeelde kandidaten met elkaar verbonden zijn.
+            val groupLines = linkedSetOf(i)
+            val groupTx = linkedMapOf<String, Transaction>()
+            var grew = true
+            while (grew) {
+                grew = false
+                groupLines.toList().forEach { g -> cands[g].forEach { if (groupTx.put(it.uid, it) == null) grew = true } }
+                lines.indices.forEach { j ->
+                    if (j !in groupLines && cands[j].any { it.uid in groupTx }) { groupLines += j; grew = true }
+                }
+            }
+            groupLines.forEach { seen[it] = true }
+
+            if (groupLines.size == 1) {
+                val line = lines[i]
+                val byDistance = cands[i].sortedBy { abs(it.date - line.timeMs) }
+                val best = byDistance.first()
+                val second = byDistance.getOrNull(1)
+                if (second == null || abs(second.date - line.timeMs) - abs(best.date - line.timeMs) >= TIE_MS) {
+                    matched += i to Match(line, best)
+                } else {
+                    ambiguous += i to Ambiguous(line, byDistance)
+                }
+                continue
+            }
+
+            val sortedIdx = groupLines.sortedBy { lines[it].timeMs }
+            val sortedTx = groupTx.values.sortedBy { it.date }
+            val sameMerchant = sortedIdx.map { lines[it].merchant.trim().lowercase() }.distinct().size == 1
+            val pairs = if (sameMerchant) chronologicalPairs(sortedIdx.map { lines[it] }, sortedTx, ::inWindow) else null
+            if (pairs != null) {
+                sortedIdx.zip(pairs).forEach { matched += it }
+            } else {
+                sortedIdx.forEach { j -> ambiguous += j to Ambiguous(lines[j], cands[j].sortedBy { it.date }) }
             }
         }
-        return Result(matched, ambiguous, unmatched)
+        // Volgorde van de CSV aanhouden voor de weergave.
+        return Result(
+            matched.sortedBy { it.first }.map { it.second },
+            ambiguous.sortedBy { it.first }.map { it.second },
+            unmatched.sorted().map { lines[it] }
+        )
+    }
+
+    /**
+     * Koppelt de k-de regel aan de vroegste nog vrije transactie in zijn venster (beide op tijd gesorteerd).
+     * Lukt dat niet voor elke regel, dan null (niet gokken).
+     */
+    private fun chronologicalPairs(
+        lines: List<Line>, tx: List<Transaction>, inWindow: (Line, Transaction) -> Boolean
+    ): List<Match>? {
+        if (tx.size != lines.size) return null
+        val used = mutableSetOf<String>()
+        return lines.map { l ->
+            val t = tx.firstOrNull { it.uid !in used && inWindow(l, it) } ?: return null
+            used += t.uid
+            Match(l, t)
+        }
     }
 
     private fun String.toBigDecimalOrNull(): BigDecimal? = runCatching { BigDecimal(this) }.getOrNull()
