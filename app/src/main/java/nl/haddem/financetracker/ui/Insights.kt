@@ -161,3 +161,35 @@ fun budgetLevel(spent: Long, budget: Long): BudgetLevel = when {
     spent * 100 >= budget * 80 -> BudgetLevel.WARN
     else -> BudgetLevel.OK
 }
+
+/** Ronde bovengrens voor een grafiekas in centen (1-2-2,5-5-10 reeks), minimaal € 10. */
+fun niceAxisMax(maxCents: Long): Long {
+    val target = maxOf(maxCents, 1000L)
+    var magnitude = 100L
+    while (magnitude * 10 < target) magnitude *= 10
+    return listOf(1L, 2L, 5L, 10L).map { it * magnitude }.plus(magnitude * 25 / 10).sorted()
+        .first { it >= target }
+}
+
+/** Korte aslabel: 150000 → "1,5k", 25000 → "250". */
+fun compactEuros(cents: Long): String {
+    val euros = cents / 100
+    return if (euros >= 1000) {
+        val tenths = (euros + 50) / 100
+        if (tenths % 10 == 0L) "${tenths / 10}k" else "${tenths / 10},${tenths % 10}k"
+    } else euros.toString()
+}
+
+/** "zojuist", "12 min geleden", "3 uur geleden", "gisteren", anders "4 nov". */
+fun relativeTime(millis: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val minutes = (now - millis) / 60_000
+    val day = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    return when {
+        minutes < 1 -> "zojuist"
+        minutes < 60 -> "$minutes min geleden"
+        day == today -> "${minutes / 60} uur geleden"
+        day == today.minusDays(1) -> "gisteren"
+        else -> java.time.format.DateTimeFormatter.ofPattern("d MMM", NL).format(day).trimEnd('.')
+    }
+}

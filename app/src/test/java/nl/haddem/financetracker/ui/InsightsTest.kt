@@ -138,3 +138,35 @@ class InsightsTest {
         assertEquals(BudgetLevel.OVER, budgetLevel(1001, 1000))
     }
 }
+
+class InsightsFormatTest {
+    @Test
+    fun niceAxisMaxRoundsUp() {
+        assertEquals(1000L, niceAxisMax(0))
+        assertEquals(1000L, niceAxisMax(1000))
+        assertEquals(2000L, niceAxisMax(1001))
+        assertEquals(50_000L, niceAxisMax(45_000))
+        assertEquals(200_000L, niceAxisMax(128_437))
+        assertEquals(250_000L, niceAxisMax(201_000))
+    }
+
+    @Test
+    fun compactEurosLabels() {
+        assertEquals("0", compactEuros(0))
+        assertEquals("250", compactEuros(25_000))
+        assertEquals("1k", compactEuros(100_000))
+        assertEquals("1,5k", compactEuros(150_000))
+        assertEquals("2k", compactEuros(200_000))
+    }
+
+    @Test
+    fun relativeTimeTexts() {
+        val zone = java.time.ZoneId.of("Europe/Amsterdam")
+        val now = java.time.LocalDate.of(2026, 11, 2).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        assertEquals("zojuist", relativeTime(now - 30_000, now, zone))
+        assertEquals("10 min geleden", relativeTime(now - 10 * 60_000, now, zone))
+        assertEquals("3 uur geleden", relativeTime(now - 3 * 3_600_000, now, zone))
+        assertEquals("gisteren", relativeTime(now - 20 * 3_600_000, now, zone))
+        assertEquals("30 okt", relativeTime(now - 3 * 86_400_000L, now, zone))
+    }
+}
