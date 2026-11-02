@@ -57,7 +57,7 @@ class FinanceRepository(context: Context) {
         }
     }
 
-    fun getThemeMode(): String = prefs.getString("theme_mode", "SYSTEM") ?: "SYSTEM"
+    fun getThemeMode(): String = prefs.getString("theme_mode", "DARK") ?: "DARK"
 
     fun setThemeMode(mode: String) {
         prefs.edit().putString("theme_mode", mode).apply()
