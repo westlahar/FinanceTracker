@@ -33,7 +33,8 @@ object T212Csv {
         fun col(vararg names: String) = header.indexOfFirst { h -> names.any { h == it || h.startsWith("$it ") } }
         val action = col("action")
         val time = col("time")
-        val total = col("total")
+        // Nieuwere exports heten "Gross Total" i.p.v. "Total".
+        val total = col("total", "gross total")
         val merchant = col("merchant name")
         require(action >= 0 && time >= 0 && total >= 0 && merchant >= 0) {
             "Geen Trading 212-transactie-export (kolommen Action, Time, Total, Merchant name ontbreken)"

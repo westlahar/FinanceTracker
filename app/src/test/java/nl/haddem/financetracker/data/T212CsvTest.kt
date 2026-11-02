@@ -64,4 +64,16 @@ class T212CsvTest {
         assertTrue(r.matched.isEmpty())
         assertEquals(2, r.ambiguous.size)
     }
+
+    /** Geanonimiseerde kopie van de structuur van Harms echte export (okt 2026): "Gross Total", tijd met +00:00, gequote velden. */
+    @Test fun parsesGrossTotalExport() {
+        val text = javaClass.getResource("/t212/gross-total-export.csv")!!.readText()
+        val lines = T212Csv.parse(text)
+        assertEquals(
+            listOf("Gemeente Voorbeeld", "Testwinkel A", "Testwinkel B", "Bakker Test", "Service BV Test"),
+            lines.map { it.merchant }
+        )
+        assertEquals(listOf(1234L, 150L, 799L, 320L, 2500L), lines.map { it.amountCents })
+        assertEquals(utc("2026-10-30 11:06:42"), lines.first().timeMs)
+    }
 }

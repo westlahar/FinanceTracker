@@ -19,5 +19,7 @@ local.properties
 *.keystore
 *.db
 *.csv
+# Alleen geanonimiseerde testbestanden mogen mee
+!app/src/test/resources/**/*.csv
 .idea/
 .kotlin/
