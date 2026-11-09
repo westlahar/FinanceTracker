@@ -53,6 +53,9 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
     private val _themeMode = MutableStateFlow(ThemeMode.fromPrefs(repository.getThemeMode()))
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
+    private val _t212Active = MutableStateFlow(repository.isT212Active())
+    val t212Active: StateFlow<Boolean> = _t212Active.asStateFlow()
+
     val conflicts: StateFlow<List<SyncConflict>> = repository.conflicts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -214,6 +217,11 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
     fun setThemeMode(mode: ThemeMode) {
         repository.setThemeMode(mode.name)
         _themeMode.value = mode
+    }
+
+    fun setT212Active(active: Boolean) {
+        repository.setT212Active(active)
+        _t212Active.value = active
     }
 
     fun addTransaction(transaction: Transaction, roundUp: Boolean = false) {

@@ -64,6 +64,13 @@ class FinanceRepository(context: Context) {
         prefs.edit().putString("theme_mode", mode).apply()
     }
 
+    /** Lokale UI-schakelaar: T212-CSV-import en -hints tonen. Default aan. Sync blijft altijd T212-data ontvangen. */
+    fun isT212Active(): Boolean = prefs.getBoolean("t212_active", true)
+
+    fun setT212Active(active: Boolean) {
+        prefs.edit().putBoolean("t212_active", active).apply()
+    }
+
     suspend fun ensureDefaultCategories() {
         seedDefaultCategories()
         ensureInternalTransferCategory(categoryDao)

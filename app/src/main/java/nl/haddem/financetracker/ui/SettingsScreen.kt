@@ -38,6 +38,8 @@ fun SettingsScreen(
     onRoundUpChange: (Boolean) -> Unit,
     toCategorizeCount: Int,
     onOpenToCategorize: () -> Unit,
+    t212Active: Boolean,
+    onT212ActiveChange: (Boolean) -> Unit,
     onPickT212Csv: () -> Unit
 ) {
     val fc = LocalFinanceColors.current
@@ -100,11 +102,20 @@ fun SettingsScreen(
         SectionLabel("Importeren")
         BCard(Modifier.padding(horizontal = 14.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
             SettingRow(
-                title = "Trading 212",
-                subtitle = "CSV-export: winkelnamen aanvullen. Het bestand blijft op je telefoon.",
-                dot = Color(0xFF29B6F6),
-                trailing = { OutlinedButton(onClick = onPickT212Csv) { Text("CSV kiezen") } }
+                title = "Trading 212 actief",
+                subtitle = "Uit: T212-import en -hints verbergen. Bestaande T212-gegevens blijven zichtbaar.",
+                onClick = { onT212ActiveChange(!t212Active) },
+                trailing = { Switch(checked = t212Active, onCheckedChange = onT212ActiveChange) }
             )
+            if (t212Active) {
+                BDivider()
+                SettingRow(
+                    title = "Trading 212",
+                    subtitle = "CSV-export: winkelnamen aanvullen. Het bestand blijft op je telefoon.",
+                    dot = Color(0xFF29B6F6),
+                    trailing = { OutlinedButton(onClick = onPickT212Csv) { Text("CSV kiezen") } }
+                )
+            }
             BDivider()
             SettingRow(
                 title = "Rabobank",

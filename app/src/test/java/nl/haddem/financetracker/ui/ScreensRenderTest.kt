@@ -165,12 +165,42 @@ class ScreensRenderTest {
                 salaryDay = 25, onSalaryDayChange = {}, themeMode = ThemeMode.DARK, onThemeModeChange = {},
                 onOpenBudget = {}, onOpenCategories = {}, syncState = sync, conflictCount = 1, pendingCount = 3,
                 onOpenSync = {}, onOpenConflicts = {}, onSyncNow = {}, roundUpEnabled = true, onRoundUpChange = {},
-                toCategorizeCount = 2, onOpenToCategorize = {}, onPickT212Csv = {}
+                toCategorizeCount = 2, onOpenToCategorize = {}, t212Active = true, onT212ActiveChange = {}, onPickT212Csv = {}
             )
         }
         rule.onNodeWithText("Nu synchroniseren").assertExists()
         rule.onNodeWithText("Conflicten (1)").assertExists()
         rule.onNodeWithText("wachtend").assertExists()
+        rule.onNodeWithText("Trading 212 actief").assertExists()
+        rule.onNodeWithText("CSV kiezen").assertExists()
+    }
+
+    @Test fun settingsHidesT212ImportWhenInactive() {
+        show("6b-instellingen-t212-uit") {
+            SettingsScreen(
+                salaryDay = 25, onSalaryDayChange = {}, themeMode = ThemeMode.DARK, onThemeModeChange = {},
+                onOpenBudget = {}, onOpenCategories = {}, syncState = sync, conflictCount = 0, pendingCount = 0,
+                onOpenSync = {}, onOpenConflicts = {}, onSyncNow = {}, roundUpEnabled = true, onRoundUpChange = {},
+                toCategorizeCount = 0, onOpenToCategorize = {}, t212Active = false, onT212ActiveChange = {}, onPickT212Csv = {}
+            )
+        }
+        rule.onNodeWithText("Trading 212 actief").assertExists()
+        assertEquals(0, rule.onAllNodesWithText("CSV kiezen").fetchSemanticsNodes().size)
+        rule.onNodeWithText("Rabobank").assertExists()
+    }
+
+    @Test fun t212TransactionsStayVisibleRegardlessOfSwitch() {
+        // De schakelaar verbergt alleen import/hints; de T212-filter en -regels blijven.
+        show("2b-transacties-t212-zichtbaar") {
+            TransactionListScreen(
+                transactions = transactions, categories = categories, salaryDay = 25, periodOffset = 0,
+                onPeriodOffsetChange = {}, syncState = sync, onSyncChipClick = {}, onEdit = {}, onDelete = {}
+            )
+        }
+        rule.onAllNodesWithText("Trading 212", substring = true)[0].performClick()
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodesWithText("Pizzeria").fetchSemanticsNodes().isNotEmpty())
+        assertEquals(0, rule.onAllNodesWithText("Jumbo").fetchSemanticsNodes().size)
     }
 
     private fun expandForTest(list: List<Transaction>) =

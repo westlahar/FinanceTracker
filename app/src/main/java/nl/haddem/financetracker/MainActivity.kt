@@ -118,9 +118,10 @@ fun FinanceTrackerApp(viewModel: TransactionViewModel) {
     val toCategorize by viewModel.toCategorize.collectAsState()
     val rules by viewModel.rules.collectAsState()
     val roundUpSetting by viewModel.roundUpSetting.collectAsState()
+    val t212Active by viewModel.t212Active.collectAsState()
     val csvResult by viewModel.csvResult.collectAsState()
     val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.importT212Csv(uri)
+        if (uri != null && viewModel.t212Active.value) viewModel.importT212Csv(uri)
     }
     fun pickCsv() = csvPicker.launch(arrayOf("text/*", "application/csv", "text/comma-separated-values"))
     val openSyncSettings = { goToTab(Tab.SETTINGS) }
@@ -223,9 +224,13 @@ fun FinanceTrackerApp(viewModel: TransactionViewModel) {
                             onRoundUpChange = { viewModel.setRoundUp(it) },
                             toCategorizeCount = toCategorize.size,
                             onOpenToCategorize = { open(Screen.ToCategorize) },
+                            t212Active = t212Active,
+                            onT212ActiveChange = { viewModel.setT212Active(it) },
                             onPickT212Csv = {
-                                open(Screen.CsvImport)
-                                pickCsv()
+                                if (t212Active) {
+                                    open(Screen.CsvImport)
+                                    pickCsv()
+                                }
                             }
                         )
                     }
