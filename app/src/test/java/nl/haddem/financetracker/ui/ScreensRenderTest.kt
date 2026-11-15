@@ -11,6 +11,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import nl.haddem.financetracker.data.Budget
@@ -196,6 +197,21 @@ class ScreensRenderTest {
         rule.onNodeWithText("Overig sparen").assertExists()
         rule.onNodeWithText("bruto ingelegd", substring = true).assertExists()
         rule.onNodeWithText("in ${nl.haddem.financetracker.data.formatCents(360000)} · uit ${nl.haddem.financetracker.data.formatCents(95000)}").assertExists()
+    }
+
+    @Test fun smallWithdrawalBarIsVisibleWithLabel() {
+        val totals = (-5..0).map { o ->
+            PeriodTotal(o, salaryPeriod(25, o, today), listOf(0L, 0L, 0L, 160_000L, 330_000L, 41_511L)[o + 5])
+        }
+        show("sparen-kleine-opname") {
+            BCard {
+                PeriodBarChart(
+                    totals, 0, {}, color = nl.haddem.financetracker.ui.theme.AccentGreen,
+                    negative = listOf(0L, 0L, 0L, 0L, 0L, 6_500L)
+                )
+            }
+        }
+        rule.onNodeWithContentDescription("−€65", substring = true).assertExists()
     }
 
     private fun expandForTest(list: List<Transaction>) =

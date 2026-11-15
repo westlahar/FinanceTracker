@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -74,6 +76,20 @@ private fun DrawScope.drawGrid(
     }
 }
 
+/** Staafhoogte in px op schaal; een bedrag boven nul is altijd minstens [minPx] hoog, zodat kleine bedragen zichtbaar blijven. */
+internal fun barHeightPx(cents: Long, axisMax: Long, scaleHeight: Float, minPx: Float): Float =
+    if (cents <= 0L || axisMax <= 0L) 0f else maxOf(scaleHeight * cents / axisMax.toFloat(), minPx)
+
+/**
+ * Ruimte onder de nullijn: op dezelfde schaal als boven, maar minstens [minZonePx]
+ * (minimale staaf plus label), of 0 zonder negatieve bedragen.
+ */
+internal fun negativeZonePx(totalHeight: Float, axisMax: Long, negMax: Long, minZonePx: Float): Float =
+    if (negMax <= 0L) 0f else maxOf(totalHeight * negMax / (axisMax + negMax).toFloat(), minZonePx)
+
+/** Label onder een negatieve staaf: 6500 → "−€65", 120000 → "−€1,2k". */
+internal fun negativeLabel(cents: Long): String = "−€" + compactEuros(cents)
+
 /**
  * Staafgrafiek per salarisperiode. De gekozen periode is helder, de rest gedimd.
  * Tik op een staaf om naar die periode te gaan.
@@ -97,13 +113,17 @@ fun PeriodBarChart(
     val labelStyle = TextStyle(fontSize = 10.sp, color = fc.faint)
     val budgetStyle = TextStyle(fontSize = 10.sp, color = fc.warning)
     val axisMax = niceAxisMax(maxOf(totals.maxOfOrNull { it.cents } ?: 0L, budgetCents ?: 0L))
-    val negMax = negative.maxOrNull()?.takeIf { it > 0L }?.let(::niceAxisMax) ?: 0L
+    val negMax = negative.take(totals.size).maxOrNull()?.coerceAtLeast(0L) ?: 0L
+    val negStyle = TextStyle(fontSize = 10.sp, color = negativeColor, fontWeight = FontWeight.SemiBold)
     val axisWidth = rememberAxisWidth(axisMax, measurer, labelStyle)
+    val negDescription = totals.zip(negative).filter { it.second > 0L }
+        .joinToString { (t, v) -> "${t.period.monthLabel()} ${negativeLabel(v)}" }
     Column(modifier.fillMaxWidth()) {
         Canvas(
             Modifier
                 .fillMaxWidth()
                 .height(130.dp)
+                .then(if (negDescription.isNotEmpty()) Modifier.semantics { contentDescription = "Opnames: $negDescription" } else Modifier)
                 .pointerInput(totals, axisWidth) {
                     detectTapGestures { pos ->
                         val left = axisWidth
@@ -114,23 +134,31 @@ fun PeriodBarChart(
                 }
         ) {
             val left = axisWidth
-            // Met negatieve bedragen ligt de nullijn hoger; boven en onder dezelfde schaal.
-            val h = size.height * axisMax / (axisMax + negMax).toFloat()
+            val minBar = 6.dp.toPx()
+            val gap = 2.dp.toPx()
+            val negLabelH = measurer.measure("−€0", negStyle).size.height
+            // Onder de nullijn: zelfde schaal als boven, maar altijd ruimte voor een minimale staaf plus label.
+            val zone = negativeZonePx(size.height, axisMax, negMax, gap + minBar + gap + negLabelH + gap)
+            val h = size.height - zone
             drawGrid(axisMax, left, h, fc.cardBorder, measurer, labelStyle)
             val slot = (size.width - left) / totals.size
             val barW = slot * 0.62f
             negative.forEachIndexed { i, v ->
                 if (v <= 0L || i >= totals.size) return@forEachIndexed
                 val selected = totals[i].offset == selectedOffset
+                val x = left + slot * i + (slot - barW) / 2f
+                val barH = barHeightPx(v, axisMax, h, minBar).coerceAtMost(zone - 3 * gap - negLabelH)
                 drawRoundRect(
-                    negativeColor.copy(alpha = if (selected) 1f else 0.5f),
-                    topLeft = Offset(left + slot * i + (slot - barW) / 2f, h),
-                    size = Size(barW, h * v / axisMax.toFloat()),
-                    cornerRadius = CornerRadius(8.dp.toPx())
+                    negativeColor.copy(alpha = if (selected) 1f else 0.6f),
+                    topLeft = Offset(x, h + gap),
+                    size = Size(barW, barH),
+                    cornerRadius = CornerRadius(minOf(8.dp.toPx(), barH / 2f))
                 )
+                val layout = measurer.measure(negativeLabel(v), negStyle)
+                drawText(layout, topLeft = Offset(x + barW / 2 - layout.size.width / 2, h + gap + barH + gap))
             }
             totals.forEachIndexed { i, t ->
-                val barH = h * t.cents / axisMax.toFloat()
+                val barH = barHeightPx(t.cents, axisMax, h, minBar)
                 val x = left + slot * i + (slot - barW) / 2f
                 val selected = t.offset == selectedOffset
                 val color = when {
@@ -146,7 +174,7 @@ fun PeriodBarChart(
                         else Brush.verticalGradient(listOf(color, color)),
                         topLeft = Offset(x, h - barH),
                         size = Size(barW, barH),
-                        cornerRadius = CornerRadius(8.dp.toPx())
+                        cornerRadius = CornerRadius(minOf(8.dp.toPx(), barH / 2f))
                     )
                 }
                 if (selected && selectedTag != null) {
