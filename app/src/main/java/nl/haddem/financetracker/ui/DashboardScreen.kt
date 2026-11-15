@@ -38,6 +38,7 @@ import nl.haddem.financetracker.data.Category
 import nl.haddem.financetracker.data.TO_CATEGORIZE_LABEL
 import nl.haddem.financetracker.data.Transaction
 import nl.haddem.financetracker.data.formatCents
+import nl.haddem.financetracker.data.netSavings
 import nl.haddem.financetracker.data.savingsEntries
 import nl.haddem.financetracker.data.totalExpense
 import nl.haddem.financetracker.data.totalIncome
@@ -156,7 +157,7 @@ fun DashboardScreen(
     val inPeriod = remember(transactions, period) { transactions.filter { it.date in period } }
     val spent = totalExpense(inPeriod)
     val income = totalIncome(inPeriod)
-    val saved = savingsEntries(inPeriod).sumOf { it.amount }
+    val saved = netSavings(savingsEntries(inPeriod))
     val colors = remember(categories) { categoryColorMap(categories) }
 
     val current = remember(transactions, period) { cumulativeByDay(transactions, period) }

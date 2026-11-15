@@ -1,6 +1,5 @@
 package nl.haddem.financetracker.data
 
-import nl.haddem.financetracker.ui.buildMonthlySavingsGrowth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -54,7 +53,7 @@ class LedgerTest {
         assertEquals(oldSav.sumOf { it.amount }, newSav.sumOf { it.amount })
         assertEquals(oldSav.groupBy { it.date }.mapValues { it.value.sumOf { t -> t.amount } },
             newSav.groupBy { it.date }.mapValues { it.value.sumOf { t -> t.amount } })
-        assertEquals(buildMonthlySavingsGrowth(oldSav), buildMonthlySavingsGrowth(newSav))
+        assertEquals(netSavings(oldSav), netSavings(newSav))
     }
 
     @Test fun virtualRowsHaveUniqueIdsAndNoRoundUpWithoutAmount() {

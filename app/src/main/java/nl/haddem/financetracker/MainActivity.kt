@@ -202,8 +202,10 @@ fun FinanceTrackerApp(viewModel: TransactionViewModel) {
                         )
                         Tab.SAVINGS -> SavingsScreen(
                             transactions = ledger,
+                            categories = categories,
                             salaryDay = salaryDay,
                             periodOffset = periodOffset,
+                            onPeriodOffsetChange = { periodOffset = it },
                             onAddTransaction = { openAdd(null) }
                         )
                         Tab.SETTINGS -> SettingsScreen(

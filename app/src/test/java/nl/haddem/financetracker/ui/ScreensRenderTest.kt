@@ -173,6 +173,31 @@ class ScreensRenderTest {
         rule.onNodeWithText("wachtend").assertExists()
     }
 
+    @Test fun savingsMirrorsDashboard() {
+        val sav = Category(name = "Sparen & Beleggen", isIncome = false, colorArgb = 0xFF26A69A.toInt())
+        val saving = buildList {
+            for (m in 0L..5L) add(Transaction(amount = 60000, isIncome = false, category = sav.name, categoryUid = sav.uid, date = daysAgo(m * 30 + 1), merchant = "Huis", source = "rabo"))
+            for (m in 0L..5L) add(Transaction(amount = 25000, isIncome = false, category = sav.name, categoryUid = sav.uid, date = daysAgo(m * 30 + 2), merchant = "Vrij Spaargeld", source = "rabo"))
+            add(Transaction(amount = 30000, isIncome = true, category = sav.name, categoryUid = sav.uid, date = daysAgo(0), merchant = "H. Westland", source = "rabo"))
+            add(Transaction(amount = 95000, isIncome = true, category = sav.name, categoryUid = sav.uid, date = daysAgo(60), merchant = "Huis", source = "rabo"))
+        }
+        show("6-sparen") {
+            SavingsScreen(
+                transactions = expandForTest(transactions + saving), categories = categories + sav,
+                salaryDay = 25, periodOffset = 0, onPeriodOffsetChange = {}
+            )
+        }
+        rule.onNodeWithText("Gespaard in", substring = true).assertExists()
+        rule.onNodeWithText("Inleg per maand").assertExists()
+        rule.onNodeWithText("Spaargroei").assertExists()
+        rule.onNodeWithText("Opgenomen").assertExists()
+        rule.onNodeWithText("Per spaarpot").assertExists()
+        assertTrue(rule.onAllNodesWithText("Huis").fetchSemanticsNodes().isNotEmpty())
+        rule.onNodeWithText("Overig sparen").assertExists()
+        rule.onNodeWithText("bruto ingelegd", substring = true).assertExists()
+        rule.onNodeWithText("in ${nl.haddem.financetracker.data.formatCents(360000)} · uit ${nl.haddem.financetracker.data.formatCents(95000)}").assertExists()
+    }
+
     private fun expandForTest(list: List<Transaction>) =
         nl.haddem.financetracker.data.expandForTotals(list, null, own)
 }

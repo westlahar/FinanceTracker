@@ -87,7 +87,7 @@ class InternalTransferTest {
 
         // Kiesbaar voor inkomsten, precies één keer
         val forIncome = selectableCategories(dao.getAll().first(), isIncome = true)
-        assertEquals(listOf(INTERNAL_TRANSFER_CATEGORY_NAME, "Salaris"), forIncome.map { it.name })
+        assertEquals(listOf(INTERNAL_TRANSFER_CATEGORY_NAME, "Salaris", SAVINGS_CATEGORY_NAME), forIncome.map { it.name })
         assertEquals(1, selectableCategories(dao.getAll().first(), isIncome = false).count { isInternalTransferName(it.name) })
 
         Categorizer(db).categorize(listOf("in1"), internal.uid, remember = true)

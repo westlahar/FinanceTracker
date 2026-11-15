@@ -85,14 +85,19 @@ fun PeriodBarChart(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     budgetCents: Long? = null,
-    selectedTag: String? = null
+    selectedTag: String? = null,
+    color: Color? = null,
+    /** Optioneel per staaf een bedrag onder de nullijn (bijv. opnames), in [negativeColor]. */
+    negative: List<Long> = emptyList(),
+    negativeColor: Color = LocalFinanceColors.current.expense
 ) {
     val fc = LocalFinanceColors.current
-    val primary = MaterialTheme.colorScheme.primary
+    val primary = color ?: MaterialTheme.colorScheme.primary
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(fontSize = 10.sp, color = fc.faint)
     val budgetStyle = TextStyle(fontSize = 10.sp, color = fc.warning)
     val axisMax = niceAxisMax(maxOf(totals.maxOfOrNull { it.cents } ?: 0L, budgetCents ?: 0L))
+    val negMax = negative.maxOrNull()?.takeIf { it > 0L }?.let(::niceAxisMax) ?: 0L
     val axisWidth = rememberAxisWidth(axisMax, measurer, labelStyle)
     Column(modifier.fillMaxWidth()) {
         Canvas(
@@ -109,10 +114,21 @@ fun PeriodBarChart(
                 }
         ) {
             val left = axisWidth
-            val h = size.height
+            // Met negatieve bedragen ligt de nullijn hoger; boven en onder dezelfde schaal.
+            val h = size.height * axisMax / (axisMax + negMax).toFloat()
             drawGrid(axisMax, left, h, fc.cardBorder, measurer, labelStyle)
             val slot = (size.width - left) / totals.size
             val barW = slot * 0.62f
+            negative.forEachIndexed { i, v ->
+                if (v <= 0L || i >= totals.size) return@forEachIndexed
+                val selected = totals[i].offset == selectedOffset
+                drawRoundRect(
+                    negativeColor.copy(alpha = if (selected) 1f else 0.5f),
+                    topLeft = Offset(left + slot * i + (slot - barW) / 2f, h),
+                    size = Size(barW, h * v / axisMax.toFloat()),
+                    cornerRadius = CornerRadius(8.dp.toPx())
+                )
+            }
             totals.forEachIndexed { i, t ->
                 val barH = h * t.cents / axisMax.toFloat()
                 val x = left + slot * i + (slot - barW) / 2f

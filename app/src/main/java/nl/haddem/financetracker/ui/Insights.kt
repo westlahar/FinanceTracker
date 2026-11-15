@@ -100,6 +100,14 @@ fun cumulativeAt(series: List<Long>, dayIndex: Int): Long = when {
     else -> series[dayIndex.coerceAtMost(series.lastIndex)]
 }
 
+/** Netto spaarverloop per dag in [period]: inleg min opname, cumulatief (alleen spaarboekingen meegeven). */
+fun savingsCumulativeByDay(savings: List<Transaction>, period: Period): List<Long> =
+    cumulativeByDay(savings, period, isIncome = false).zip(cumulativeByDay(savings, period, isIncome = true)) { a, b -> a - b }
+
+/** Netto spaarsaldo aan het eind van elke periode (alle spaarboekingen vóór het periode-einde). */
+fun savingsBalanceAtEnd(savings: List<Transaction>, periods: List<Period>): List<Long> =
+    periods.map { p -> nl.haddem.financetracker.data.netSavings(savings.filter { it.date < p.endExclusive }) }
+
 data class CategoryAmount(val name: String, val cents: Long)
 
 /** Uitgaven (of inkomsten) per categorie, grootste eerst, zonder nulbedragen. */
