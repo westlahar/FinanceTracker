@@ -199,7 +199,7 @@ class ScreensRenderTest {
         rule.onNodeWithText("in ${nl.haddem.financetracker.data.formatCents(360000)} · uit ${nl.haddem.financetracker.data.formatCents(95000)}").assertExists()
     }
 
-    @Test fun smallWithdrawalBarIsVisibleWithLabel() {
+    @Test fun smallWithdrawalBarIsVisibleAndDescribed() {
         val totals = (-5..0).map { o ->
             PeriodTotal(o, salaryPeriod(25, o, today), listOf(0L, 0L, 0L, 160_000L, 330_000L, 41_511L)[o + 5])
         }
@@ -211,6 +211,7 @@ class ScreensRenderTest {
                 )
             }
         }
+        // Geen zichtbaar label meer; het bedrag staat alleen in de beschrijving voor schermlezers.
         rule.onNodeWithContentDescription("−€65", substring = true).assertExists()
     }
 

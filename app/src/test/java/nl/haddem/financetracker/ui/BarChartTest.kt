@@ -18,13 +18,13 @@ class BarChartTest {
         assertEquals(100f, barHeightPx(250_000, 500_000, 200f, min))
     }
 
-    @Test fun negativeZoneHasRoomForBarAndLabel() {
-        assertEquals(0f, negativeZonePx(260f, 500_000, 0, 44f))
-        assertEquals(44f, negativeZonePx(260f, 500_000, 6_500, 44f))
-        assertEquals(130f, negativeZonePx(260f, 100_000, 100_000, 44f))
+    @Test fun negativeZoneHasRoomForMinimumBar() {
+        assertEquals(0f, negativeZonePx(260f, 500_000, 0, 20f))
+        assertEquals(20f, negativeZonePx(260f, 500_000, 6_500, 20f))
+        assertEquals(130f, negativeZonePx(260f, 100_000, 100_000, 20f))
     }
 
-    @Test fun labelIsCompact() {
+    @Test fun screenReaderAmountIsCompact() {
         assertEquals("−€65", negativeLabel(6_500))
         assertEquals("−€1,2k", negativeLabel(120_000))
     }
